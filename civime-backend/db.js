@@ -2,6 +2,7 @@ const { Pool } = require('pg');
 require('dotenv').config();
 
 const urlFromEnv =
+  process.env.SUPABASE_DB_URL ||
   process.env.DATABASE_URL ||
   (process.env.DB_HOST && process.env.DB_HOST.startsWith('postgres')
     ? process.env.DB_HOST
