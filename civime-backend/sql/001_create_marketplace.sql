@@ -5,6 +5,9 @@ CREATE TABLE users (
   full_name TEXT NOT NULL,
   email TEXT NOT NULL UNIQUE,
   phone TEXT,
+  location TEXT,
+  specialization TEXT,
+  qualifications TEXT,
   password_hash TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'customer'
     CHECK (role IN ('customer', 'provider', 'admin', 'intern')),

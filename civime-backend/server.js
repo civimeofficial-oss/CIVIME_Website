@@ -1,12 +1,66 @@
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
-const pool = require('./db');
+const crypto = require('crypto');
 require('dotenv').config();
+const pool = require('./db');
 
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// In production, set a stable, randomly generated AUTH_SECRET in the environment.
+// The generated fallback keeps local development usable and invalidates sessions on restart.
+const authSecret = process.env.AUTH_SECRET || crypto.randomBytes(32).toString('hex');
+
+function createAuthToken(user) {
+  const payload = Buffer.from(JSON.stringify({
+    sub: user.id,
+    role: user.role,
+    exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+  })).toString('base64url');
+  const signature = crypto.createHmac('sha256', authSecret).update(payload).digest('base64url');
+  return `${payload}.${signature}`;
+}
+
+function authenticate(req, res, next) {
+  const token = req.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
+  if (!token) return res.status(401).json({ error: 'Authentication required' });
+
+  try {
+    const [payload, signature, extra] = token.split('.');
+    if (!payload || !signature || extra) throw new Error('Invalid token');
+    const expected = crypto.createHmac('sha256', authSecret).update(payload).digest();
+    const received = Buffer.from(signature, 'base64url');
+    if (expected.length !== received.length || !crypto.timingSafeEqual(expected, received)) {
+      throw new Error('Invalid token');
+    }
+    const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    if (!claims.sub || !claims.role || !Number.isFinite(claims.exp) || claims.exp <= Date.now()) {
+      throw new Error('Expired token');
+    }
+    req.user = { id: claims.sub, role: claims.role };
+    next();
+  } catch {
+    res.status(401).json({ error: 'Invalid or expired session' });
+  }
+}
+
+function requireRoles(...roles) {
+  return (req, res, next) => {
+    if (!roles.includes(req.user.role)) {
+      return res.status(403).json({ error: 'You do not have permission to do that' });
+    }
+    next();
+  };
+}
+
+function requireOwnUser(req, res, next) {
+  if (req.params.userId !== req.user.id) {
+    return res.status(403).json({ error: 'You can only access your own account' });
+  }
+  next();
+}
 
 // Health check
 app.get('/', (req, res) => {
@@ -135,30 +189,64 @@ app.post('/api/contact', async (req, res) => {
 
 // 3. Register form -> users
 app.post('/api/auth/register', async (req, res) => {
-  const { full_name, email, phone, password, role } = req.body;
-  if (!full_name || !email || !password) {
-    return res.status(400).json({ error: 'Required fields missing' });
+  const { full_name, email, phone, password, role, location, specialization, qualifications } = req.body;
+  const normalizedName = typeof full_name === 'string' ? full_name.trim() : '';
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const accountRole = role === 'provider' ? 'provider' : role === 'customer' || !role ? 'customer' : null;
+  if (!normalizedName || !normalizedEmail || typeof password !== 'string' || password.length < 8) {
+    return res.status(400).json({ error: 'Name, valid email, and a password of at least 8 characters are required' });
   }
+  if (!accountRole) {
+    return res.status(400).json({ error: 'Only customer and provider accounts can register' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return res.status(400).json({ error: 'Enter a valid email address' });
+  }
+  let client;
   try {
     const hash = await bcrypt.hash(password, 10);
-    const result = await pool.query(
-      `INSERT INTO users (full_name, email, phone, password_hash, role)
-       VALUES ($1,$2,$3,$4,$5)
-       RETURNING id, full_name, email, phone, role`,
-      [full_name, email, phone || null, hash, role || 'customer']
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const result = await client.query(
+      `INSERT INTO users (full_name, email, phone, location, specialization, qualifications, password_hash, role)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       RETURNING id, full_name, email, phone, location, specialization, qualifications, role`,
+      [normalizedName, normalizedEmail, phone || null, location || null, specialization || null, qualifications || null, hash, accountRole]
     );
-    res.status(201).json(result.rows[0]);
+    const user = result.rows[0];
+    if (accountRole === 'provider') {
+      const providerName = user.full_name;
+      await client.query(
+        `INSERT INTO provider_profiles (user_id, business_name, bio, city)
+         VALUES ($1,$2,$3,$4)`,
+        [user.id, providerName, qualifications || null, location || null]
+      );
+      await client.query(
+        `INSERT INTO engineers (id, name, role, location, detail, skills, portfolio)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role,
+           location=EXCLUDED.location, detail=EXCLUDED.detail, skills=EXCLUDED.skills`,
+        [user.id, user.full_name, specialization || 'Civil Engineer', location || 'Not specified',
+          qualifications || 'CIVIME provider profile.', specialization ? [specialization] : [], 'market-villa']
+      );
+    }
+    await client.query('COMMIT');
+    res.status(201).json({ ...user, token: createAuthToken(user) });
   } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Email already registered' });
     }
     res.status(500).json({ error: err.message });
+  } finally {
+    client?.release();
   }
 });
 
 // 4. Login form
 app.post('/api/auth/login', async (req, res) => {
-  const { email, password } = req.body;
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const { password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ error: 'Email and password required' });
   }
@@ -178,16 +266,67 @@ app.post('/api/auth/login', async (req, res) => {
       id: user.id,
       full_name: user.full_name,
       email: user.email,
+      phone: user.phone,
+      location: user.location,
+      specialization: user.specialization,
+      qualifications: user.qualifications,
       role: user.role,
+      token: createAuthToken(user),
     });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
+
+app.patch('/api/auth/profile', authenticate, async (req, res) => {
+  const { full_name, email, phone, location, specialization, qualifications } = req.body;
+  const normalizedName = typeof full_name === 'string' ? full_name.trim() : '';
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!normalizedName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return res.status(400).json({ error: 'A name and valid email address are required' });
+  }
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const result = await client.query(
+      `UPDATE users SET full_name=$1, email=$2, phone=$3, location=$4,
+       specialization=$5, qualifications=$6 WHERE id=$7
+       RETURNING id, full_name, email, phone, location, specialization, qualifications, role`,
+      [normalizedName, normalizedEmail, phone || null, location || null,
+        specialization || null, qualifications || null, req.user.id]
+    );
+    if (!result.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Account not found' });
+    }
+    const user = result.rows[0];
+    if (user.role === 'provider') {
+      await client.query(
+        'UPDATE provider_profiles SET business_name=$1, bio=$2, city=$3 WHERE user_id=$4',
+        [user.full_name, user.qualifications || null, user.location || null, user.id]
+      );
+      await client.query(
+        `UPDATE engineers SET name=$1, role=$2, location=$3, detail=$4, skills=$5 WHERE id=$6`,
+        [user.full_name, user.specialization || 'Civil Engineer', user.location || 'Not specified',
+          user.qualifications || 'CIVIME provider profile.', user.specialization ? [user.specialization] : [], user.id]
+      );
+    }
+    await client.query('COMMIT');
+    res.json(user);
+  } catch (err) {
+    if (client) await client.query('ROLLBACK').catch(() => {});
+    if (err.code === '23505') return res.status(409).json({ error: 'Email already registered' });
+    res.status(500).json({ error: err.message });
+  } finally {
+    client?.release();
+  }
+});
 // --- Customer Dashboard APIs ---
 
 // 1. Get customer profile + bookings + reviews + favorites
-app.get('/api/customer/:userId/dashboard', async (req, res) => {
+app.get('/api/customer/:userId/dashboard', authenticate, requireRoles('customer'), requireOwnUser, async (req, res) => {
   const { userId } = req.params;
   try {
     const userRes = await pool.query(
@@ -225,7 +364,7 @@ app.get('/api/customer/:userId/dashboard', async (req, res) => {
 });
 
 // 2. Create booking / project request
-app.post('/api/bookings', async (req, res) => {
+app.post('/api/bookings', authenticate, requireRoles('customer'), async (req, res) => {
   const {
     customer_id,
     service_id,
@@ -239,10 +378,6 @@ app.post('/api/bookings', async (req, res) => {
     notes,
   } = req.body;
 
-  if (!customer_id) {
-    return res.status(400).json({ error: 'customer_id is required' });
-  }
-
   try {
     const result = await pool.query(
       `INSERT INTO bookings
@@ -250,7 +385,7 @@ app.post('/api/bookings', async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
        RETURNING *`,
       [
-        customer_id,
+        req.user.id,
         service_id || null,
         project_id || null,
         engineer_id || null,
@@ -269,7 +404,7 @@ app.post('/api/bookings', async (req, res) => {
 });
 
 // 3. Update booking status
-app.patch('/api/bookings/:id/status', async (req, res) => {
+app.patch('/api/bookings/:id/status', authenticate, requireRoles('admin'), async (req, res) => {
   const { id } = req.params;
   const { status } = req.body;
   const allowed = ['pending', 'confirmed', 'completed', 'cancelled'];
@@ -291,7 +426,7 @@ app.patch('/api/bookings/:id/status', async (req, res) => {
 });
 
 // 4. Favorites (optional if UI uses save/heart)
-app.post('/api/customer/:userId/favorites', async (req, res) => {
+app.post('/api/customer/:userId/favorites', authenticate, requireRoles('customer'), requireOwnUser, async (req, res) => {
   const { userId } = req.params;
   const { item_type, item_id } = req.body;
   if (!item_type || !item_id) {
@@ -312,23 +447,34 @@ app.post('/api/customer/:userId/favorites', async (req, res) => {
 });
 // --- Customer Projects CRUD (for CustomerWorkspace) ---
 
+const dateOnly = (value) => {
+  if (!value) return '';
+  if (value instanceof Date) {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+  return String(value).slice(0, 10);
+};
+
 const mapCustomerProject = (row) => ({
   id: row.id,
   title: row.title,
   image: row.image || '',
-  created: row.created || '',
-  end: row.end_date || '',
+  created: dateOnly(row.created),
+  end: dateOnly(row.end_date),
   progress: row.progress ?? 0,
   type: row.type || 'Residential',
   status: row.status || 'progress',
   engineerId: row.engineer_id || undefined,
   brief: row.brief || undefined,
-  conceptDate: row.concept_date || undefined,
+  conceptDate: dateOnly(row.concept_date) || undefined,
   plan: row.plan || undefined,
 });
 
 // GET user's dashboard projects
-app.get('/api/customer/:userId/projects', async (req, res) => {
+app.get('/api/customer/:userId/projects', authenticate, requireRoles('customer'), requireOwnUser, async (req, res) => {
   try {
     const result = await pool.query(
       'SELECT * FROM customer_projects WHERE customer_id=$1 ORDER BY created_at DESC',
@@ -341,9 +487,8 @@ app.get('/api/customer/:userId/projects', async (req, res) => {
 });
 
 // CREATE project
-app.post('/api/customer/projects', async (req, res) => {
+app.post('/api/customer/projects', authenticate, requireRoles('customer'), async (req, res) => {
   const {
-    customer_id,
     id,
     title,
     image,
@@ -358,19 +503,19 @@ app.post('/api/customer/projects', async (req, res) => {
     plan,
   } = req.body;
 
-  if (!customer_id || !title) {
-    return res.status(400).json({ error: 'customer_id and title required' });
+  if (!title) {
+    return res.status(400).json({ error: 'title is required' });
   }
 
   try {
     const result = await pool.query(
       `INSERT INTO customer_projects
        (id, customer_id, title, image, created, end_date, progress, type, status, engineer_id, brief, concept_date, plan)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+       VALUES ($1,$2,$3,$4,COALESCE($5, CURRENT_DATE),$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING *`,
       [
         id || String(Date.now()),
-        customer_id,
+        req.user.id,
         title,
         image || null,
         created || null,
@@ -391,7 +536,7 @@ app.post('/api/customer/projects', async (req, res) => {
 });
 
 // UPDATE project
-app.patch('/api/customer/projects/:id', async (req, res) => {
+app.patch('/api/customer/projects/:id', authenticate, requireRoles('customer'), async (req, res) => {
   const { id } = req.params;
   const {
     title,
@@ -413,7 +558,7 @@ app.patch('/api/customer/projects/:id', async (req, res) => {
          title = COALESCE($1, title),
          image = COALESCE($2, image),
          created = COALESCE($3, created),
-         end_date = COALESCE($4, end_date),
+         end_date = CASE WHEN $14::boolean THEN NULLIF($4::text, '')::date ELSE end_date END,
          progress = COALESCE($5, progress),
          type = COALESCE($6, type),
          status = COALESCE($7, status),
@@ -421,21 +566,23 @@ app.patch('/api/customer/projects/:id', async (req, res) => {
          brief = COALESCE($9, brief),
          concept_date = COALESCE($10, concept_date),
          plan = COALESCE($11, plan)
-       WHERE id = $12
+       WHERE id = $12 AND customer_id = $13
        RETURNING *`,
       [
         title ?? null,
         image ?? null,
-        created ?? null,
-        end ?? null,
+        created || null,
+        end || null,
         progress ?? null,
         type ?? null,
         status ?? null,
         engineerId ?? null,
         brief ?? null,
-        conceptDate ?? null,
+        conceptDate || null,
         plan ?? null,
         id,
+        req.user.id,
+        Object.prototype.hasOwnProperty.call(req.body, 'end'),
       ]
     );
     if (!result.rows.length) {
@@ -448,9 +595,13 @@ app.patch('/api/customer/projects/:id', async (req, res) => {
 });
 
 // DELETE project
-app.delete('/api/customer/projects/:id', async (req, res) => {
+app.delete('/api/customer/projects/:id', authenticate, requireRoles('customer'), async (req, res) => {
   try {
-    await pool.query('DELETE FROM customer_projects WHERE id=$1', [req.params.id]);
+    const result = await pool.query(
+      'DELETE FROM customer_projects WHERE id=$1 AND customer_id=$2 RETURNING id',
+      [req.params.id, req.user.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Project not found' });
     res.json({ message: 'Deleted' });
   } catch (err) {
     res.status(500).json({ error: err.message });
