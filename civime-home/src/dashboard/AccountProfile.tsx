@@ -31,10 +31,12 @@ export function AccountProfile({
 }: {
   user: CivimeUser;
   engineer: boolean;
-  onSave: (next: CivimeUser) => void;
+  onSave: (next: CivimeUser) => Promise<void> | void;
 }) {
   const [draft, setDraft] = useState(() => draftFromUser(user));
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
 
   useEffect(() => setDraft(draftFromUser(user)), [user]);
 
@@ -43,10 +45,19 @@ export function AccountProfile({
     setDraft((current) => ({ ...current, [key]: value }));
   }
 
-  function save(event: FormEvent<HTMLFormElement>) {
+  async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    onSave({ ...user, ...draft, name: draft.full_name });
-    setSaved(true);
+    setSaving(true);
+    setSaved(false);
+    setSaveError("");
+    try {
+      await onSave({ ...user, ...draft, name: draft.full_name });
+      setSaved(true);
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : "Could not save profile");
+    } finally {
+      setSaving(false);
+    }
   }
 
   const fields: [keyof ProfileDraft, string][] = engineer
@@ -188,11 +199,13 @@ export function AccountProfile({
           <div className="flex flex-wrap items-center gap-3 border-t border-[#e4dccd] pt-4">
             <button
               type="submit"
+              disabled={saving}
               className="inline-flex min-h-11 items-center justify-center rounded-full bg-forest px-5 text-sm font-bold text-white transition hover:bg-[#294e3e]"
             >
-              Save profile
+              {saving ? "Saving…" : "Save profile"}
             </button>
             {saved && <p role="status" className="text-sm font-semibold text-forest">Profile saved.</p>}
+            {saveError && <p role="alert" className="text-sm font-semibold text-red-700">{saveError}</p>}
           </div>
         </form>
       </div>

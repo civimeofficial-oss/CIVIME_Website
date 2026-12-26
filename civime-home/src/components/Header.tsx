@@ -45,6 +45,7 @@ export function Header({ home }: { home: boolean }) {
 
   function logout() {
     localStorage.removeItem(USER_STORAGE_KEY);
+    window.dispatchEvent(new Event("civime-user-change"));
     setUser(null);
     setProfileOpen(false);
     navigate("/", { replace: true });

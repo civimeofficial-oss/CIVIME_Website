@@ -40,6 +40,10 @@ The homepage shows the first three projects and the first four engineers. Keep e
 
 Shared colors and fonts live in `src/App.css`. The hero and header use plain CSS in `src/styles/`. The marketplace uses Tailwind utility classes, with shared button and panel styles in `src/styles/classes.ts`. Fonts are bundled locally.
 
-### Frontend scope
+### Backend-backed features
 
-The catalog and figures are examples. Saved projects stay selected during navigation and reset on refresh. Search runs on the local catalog. Contact, login, password reset and registration forms validate sample input in the browser. They do not transmit or persist entries, authenticate users, or create accounts.
+Contact messages, account registration and login use the Express/PostgreSQL backend. Customer projects and account profile edits are saved to PostgreSQL. Engineer registrations create a provider account and a directory profile. Set `VITE_API_URL` to the backend origin when it is not running at `http://localhost:5000`.
+
+Password resets are currently handled by CIVIME support. The reset page opens a prefilled support email and does not claim to have sent a reset request.
+
+The catalog and dashboard sample figures remain illustrative. See `../civime-backend/README.md` for database and backend setup.

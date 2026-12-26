@@ -2,15 +2,16 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { Layout } from "./components/Layout";
-import { Home } from "./pages/Home";
-import { Directory } from "./pages/Directory";
-import { Detail } from "./pages/Detail";
-import { About } from "./pages/About";
-import { Contact } from "./pages/Contact";
-import { Login, Register } from "./pages/Accounts";
-import { NotFound } from "./pages/NotFound";
 import { applyCatalogData } from "./data/catalog";
 
+const Home = lazy(() => import("./pages/Home").then((module) => ({ default: module.Home })));
+const Directory = lazy(() => import("./pages/Directory").then((module) => ({ default: module.Directory })));
+const Detail = lazy(() => import("./pages/Detail").then((module) => ({ default: module.Detail })));
+const About = lazy(() => import("./pages/About").then((module) => ({ default: module.About })));
+const Contact = lazy(() => import("./pages/Contact").then((module) => ({ default: module.Contact })));
+const Login = lazy(() => import("./pages/Accounts").then((module) => ({ default: module.Login })));
+const Register = lazy(() => import("./pages/Accounts").then((module) => ({ default: module.Register })));
+const NotFound = lazy(() => import("./pages/NotFound").then((module) => ({ default: module.NotFound })));
 const CustomerDashboard = lazy(() => import("./pages/CustomerDashboard"));
 const EngineerDashboard = lazy(() => import("./pages/EngineerDashboard"));
 
@@ -22,17 +23,17 @@ const router = createBrowserRouter([
     path: "/",
     Component: Layout,
     children: [
-      { index: true, Component: Home },
+      { index: true, element: <Home /> },
       { path: "projects", element: <Directory key="projects" /> },
       { path: "projects/:id", element: <Detail /> },
       { path: "engineers", element: <Directory key="engineers" people /> },
       { path: "engineers/:id", element: <Detail people /> },
-      { path: "about", Component: About },
-      { path: "contact", Component: Contact },
+      { path: "about", element: <About /> },
+      { path: "contact", element: <Contact /> },
       { path: "login", element: <Login /> },
       { path: "login/reset", element: <Login reset /> },
-      { path: "register", Component: Register },
-      { path: "*", Component: NotFound },
+      { path: "register", element: <Register /> },
+      { path: "*", element: <NotFound /> },
     ],
   },
 
@@ -106,7 +107,15 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <RouterProvider router={router} />
+      <Suspense
+        fallback={
+          <div className="min-h-screen p-8 text-center text-forest" role="status">
+            Loading CIVIME…
+          </div>
+        }
+      >
+        <RouterProvider router={router} />
+      </Suspense>
     </MotionConfig>
   );
 }

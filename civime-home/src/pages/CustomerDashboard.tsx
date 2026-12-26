@@ -8,7 +8,7 @@ export default function CustomerDashboard() {
   if (isEngineer(user)) {
     return <Navigate to="/engineer/dashboard" replace />;
   }
-  if (!name || user?.role !== "customer") {
+  if (!name || !user?.token || user?.role !== "customer") {
     return <Navigate to="/login" replace />;
   }
 

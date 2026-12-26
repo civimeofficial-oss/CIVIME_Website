@@ -88,6 +88,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
         USER_STORAGE_KEY,
         JSON.stringify({ ...data, name: data.full_name }),
       );
+      window.dispatchEvent(new Event("civime-user-change"));
       setLoggedUser(data);
       setStatus("success");
       setFeedback(`Welcome back, ${data.full_name}! You are now signed in.`);
@@ -117,9 +118,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
     }
 
     setStatus("success");
-    setFeedback(
-      `Password reset request noted for ${email}. Please contact support/admin to finalize reset.`
-    );
+    setFeedback("Password resets are handled by CIVIME support. Use the link below to send your request.");
   }
 
   return (
@@ -128,7 +127,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
       title={reset ? "Reset Your Password." : "Welcome Back."}
       copy={
         reset
-          ? "Enter your registered email address to request a password reset."
+          ? "Enter your email address to prepare a password reset request for CIVIME support."
           : "Sign in with your CIVIME account email and password."
       }
     >
@@ -150,7 +149,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
             disabled={status === "loading"}
             className="rounded-xl bg-forest px-5 py-2.5 text-sm font-bold text-white transition hover:bg-forest/90 disabled:opacity-60"
           >
-            {status === "loading" ? "Submitting..." : "Request Password Reset"}
+            {status === "loading" ? "Preparing..." : "Prepare Support Email"}
           </button>
           {feedback && (
             <p
@@ -160,6 +159,14 @@ export function Login({ reset = false }: { reset?: boolean }) {
             >
               {feedback}
             </p>
+          )}
+          {status === "success" && (
+            <a
+              className={inlineLink}
+              href={`mailto:civimeofficial@gmail.com?subject=${encodeURIComponent("CIVIME password reset request")}&body=${encodeURIComponent(`Please help me reset the password for ${email}.` )}`}
+            >
+              Email CIVIME support
+            </a>
           )}
           <Link to="/login" className={`${inlineLink} mt-2`}>
             Back to Login
@@ -275,9 +282,9 @@ export function Register() {
     setStatus("loading");
     setFeedback("");
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       setStatus("error");
-      setFeedback("Password must be at least 6 characters.");
+      setFeedback("Password must be at least 8 characters.");
       return;
     }
     if (password !== confirmPassword) {
@@ -458,10 +465,10 @@ export function Register() {
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder="Minimum 8 characters"
                   className={inputClass}
                 />
               </label>
@@ -471,7 +478,7 @@ export function Register() {
                 <input
                   type="password"
                   required
-                  minLength={6}
+                  minLength={8}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"

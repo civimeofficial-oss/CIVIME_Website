@@ -13,6 +13,7 @@ import {
   Clock3,
   FileText,
   FolderKanban,
+  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -20,7 +21,7 @@ import {
   Search,
   UserRound,
 } from "lucide-react";
-import { accountInitials, accountName, readCivimeUser, USER_STORAGE_KEY, type CivimeUser } from "../auth/session";
+import { accountInitials, accountName, authHeaders, readCivimeUser, USER_STORAGE_KEY, type CivimeUser } from "../auth/session";
 import { AccountProfile } from "./AccountProfile";
 import { engineerProjects, projectRequests, type EngineerProject, type ProjectRequest } from "./engineer-data";
 import DesignStudio from "./DesignStudio";
@@ -154,9 +155,17 @@ export default function EngineerWorkspace() {
     setProfileMenu(false);
   }
 
-  function saveProfile(next: CivimeUser) {
-    setUser(next);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(next));
+  async function saveProfile(next: CivimeUser) {
+    const res = await fetch(`${import.meta.env.VITE_API_URL || "http://localhost:5000"}/api/auth/profile`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...authHeaders(next) },
+      body: JSON.stringify(next),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Could not save profile");
+    const saved = { ...next, ...data, token: next.token };
+    setUser(saved);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(saved));
     window.dispatchEvent(new Event("civime-user-change"));
   }
 
@@ -207,6 +216,7 @@ export default function EngineerWorkspace() {
           ))}
           <p className="ew-nav-label ew-nav-label--account">ACCOUNT</p>
           <button type="button" aria-current={page === "profile" ? "page" : undefined} onClick={() => go("profile")}><UserRound size={18} /><span>My Profile</span></button>
+          <button type="button" onClick={() => navigate("/")}><Home size={18} /><span>Main Website</span></button>
         </nav>
         <div className="ew-sidebar-note"><span>Build with purpose.</span><strong>Build with CIVIME.</strong></div>
       </aside>
@@ -218,6 +228,7 @@ export default function EngineerWorkspace() {
             <span className="ew-breadcrumb">Engineer workspace <span>/</span> {pageTitle}</span>
           </div>
           <div className="ew-topbar-actions">
+            <button type="button" className="ew-home-link" onClick={() => navigate("/")}><Home size={16} /><span>Home</span></button>
             <button type="button" className="ew-icon-button" aria-label="Notifications" onClick={() => setNotice("You’re all caught up.")}><Bell size={19} />{requests.length > 0 && <i />}</button>
             <div className="ew-profile-wrap">
               <button type="button" className="ew-profile-button" aria-expanded={profileMenu} onClick={() => setProfileMenu((open) => !open)}>
@@ -228,6 +239,7 @@ export default function EngineerWorkspace() {
               {profileMenu && <div className="ew-profile-menu">
                 <button type="button" onClick={() => go("profile")}><UserRound size={16} /> My Profile</button>
                 <button type="button" onClick={() => go("dashboard")}><LayoutDashboard size={16} /> Dashboard</button>
+                <button type="button" onClick={() => navigate("/")}><Home size={16} /> Main Website</button>
                 <button type="button" onClick={logout}><LogOut size={16} /> Log out</button>
               </div>}
             </div>

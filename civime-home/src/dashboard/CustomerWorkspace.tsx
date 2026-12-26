@@ -9,13 +9,13 @@ import type { Project, Status } from './ProjectWorkspace'
 import Communications, { SupportPage } from './Communications'
 import Community from './Community'
 import { AccountProfile } from './AccountProfile'
-import { readCivimeUser, USER_STORAGE_KEY, type CivimeUser } from '../auth/session'
+import { accountInitials, accountName, authHeaders, readCivimeUser, USER_STORAGE_KEY, type CivimeUser } from '../auth/session'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
 
-function getLoggedInUser(): { id?: string; full_name?: string; name?: string; role?: string } | null {
+function getLoggedInUser(): CivimeUser | null {
   try {
-    return JSON.parse(localStorage.getItem('civime_user') ?? 'null')
+    return readCivimeUser()
   } catch {
     return null
   }
@@ -107,8 +107,10 @@ const outputImage = (url: string) => url.trim()
 
 function initialDashboardData(): Dashboard {
   let name = seed.name
+  let hasAccount = false
   try {
     const saved = JSON.parse(localStorage.getItem('civime_user') ?? 'null')
+    hasAccount = Boolean(saved?.id)
     const savedName = typeof saved?.full_name === 'string' ? saved.full_name : saved?.name
     if (typeof savedName === 'string' && savedName.trim()) name = savedName.trim()
   } catch {
@@ -116,7 +118,7 @@ function initialDashboardData(): Dashboard {
   }
   const firstName = name.trim().split(/\s+/)[0] || 'Customer'
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'C'
-  return { ...seed, name, initials, greeting: `Hello ${firstName}! ` }
+  return { ...seed, name, initials, greeting: `Hello ${firstName}! `, projects: hasAccount ? [] : seed.projects }
 }
 
 function Photo({ src, className = '', fallback = true }: { src: string; className?: string; fallback?: boolean }) {
@@ -201,10 +203,13 @@ export default function CustomerWorkspace() {
     if (!user?.id) return
     let cancelled = false
 
-    fetch(`${API_BASE_URL}/api/customer/${user.id}/projects`)
-      .then((res) => (res.ok ? res.json() : []))
+    fetch(`${API_BASE_URL}/api/customer/${user.id}/projects`, { headers: authHeaders(user) })
+      .then(async (res) => {
+        if (!res.ok) throw new Error((await res.json()).error || 'Could not load projects')
+        return res.json()
+      })
       .then((list: Project[]) => {
-        if (!cancelled && Array.isArray(list) && list.length > 0) {
+        if (!cancelled && Array.isArray(list)) {
           setData((current) => ({ ...current, projects: list }))
         }
       })
@@ -254,9 +259,24 @@ export default function CustomerWorkspace() {
   function settings(tab: Section) { setSection(tab); open({ kind: 'settings' }) }
   function announce(message: string) { setNotice(message); clearTimeout(closeTimer.current); closeTimer.current = setTimeout(() => setNotice(''), 3200) }
   function contactEngineer(person: Engineer, projectId?: string) { setRecipient({ person, projectId }); goToPage('messages') }
-  function saveAccount(next: CivimeUser) {
-    setAccount(next)
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(next))
+  async function saveAccount(next: CivimeUser) {
+    const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...authHeaders(next) },
+      body: JSON.stringify(next),
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || 'Could not save profile')
+    const saved = { ...next, ...data, token: next.token }
+    setAccount(saved)
+    const name = accountName(saved)
+    setData(current => ({
+      ...current,
+      name,
+      initials: accountInitials(saved),
+      greeting: `Hello ${name.trim().split(/\s+/)[0] || 'Customer'}! `,
+    }))
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(saved))
     window.dispatchEvent(new Event('civime-user-change'))
   }
   function action(i: number) {
@@ -277,13 +297,17 @@ export default function CustomerWorkspace() {
 
     if (user?.id) {
       try {
-        await fetch(`${API_BASE_URL}/api/customer/projects`, {
+        const res = await fetch(`${API_BASE_URL}/api/customer/projects`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...newDesign, customer_id: user.id }),
+          headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
+          body: JSON.stringify(newDesign),
         })
+        if (!res.ok) throw new Error((await res.json()).error || 'Could not save design')
       } catch (err) {
         console.error('Save design to backend failed:', err)
+        setData(current => ({ ...current, projects: current.projects.filter(project => project.id !== newDesign.id) }))
+        setProjectFocus('')
+        announce('Could not save the design to your account. Please try again.')
       }
     }
   }
@@ -293,6 +317,7 @@ export default function CustomerWorkspace() {
     if (!project.title.trim()) return
     const user = getLoggedInUser()
     const clean = { ...project, title: project.title.trim(), id: project.id || String(Date.now()) }
+    const previousProjects = data.projects
 
     set('projects', project.id ? data.projects.map(item => item.id === clean.id ? clean : item) : [clean, ...data.projects])
     if (!project.id) setProjectFocus(clean.id)
@@ -302,20 +327,25 @@ export default function CustomerWorkspace() {
     if (user?.id) {
       try {
         if (project.id) {
-          await fetch(`${API_BASE_URL}/api/customer/projects/${clean.id}`, {
+          const res = await fetch(`${API_BASE_URL}/api/customer/projects/${clean.id}`, {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
             body: JSON.stringify(clean),
           })
+          if (!res.ok) throw new Error((await res.json()).error || 'Could not update project')
         } else {
-          await fetch(`${API_BASE_URL}/api/customer/projects`, {
+          const res = await fetch(`${API_BASE_URL}/api/customer/projects`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...clean, customer_id: user.id }),
+            headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
+            body: JSON.stringify(clean),
           })
+          if (!res.ok) throw new Error((await res.json()).error || 'Could not save project')
         }
       } catch (err) {
         console.error('Save project to backend failed:', err)
+        set('projects', previousProjects)
+        if (!project.id) setProjectFocus('')
+        announce('Could not save the project to your account. Please try again.')
       }
     }
   }
@@ -374,14 +404,16 @@ export default function CustomerWorkspace() {
     <main className={compact ? 'lg:ml-[144px] xl:ml-[122px]' : 'lg:ml-[179px]'}>
       <header className={`relative z-30 flex items-center justify-between gap-2 border-b border-[#e9e4d9] px-4 ${compact ? 'h-11' : 'h-[57px] sm:px-7'}`}>
         <button type="button" aria-label="Open navigation" aria-expanded={mobileNav} aria-controls="sidebar" onClick={() => setMobileNav(v => !v)} className="grid size-11 place-items-center rounded-full text-ink hover:bg-white/80 lg:invisible"><Icon name="menu" /></button>
-        <div className="flex items-center gap-1 sm:gap-3">
+      <div className="flex items-center gap-1 sm:gap-3">
           {editing && <><button type="button" onClick={() => settings('Hero')} className={softButton}>Settings</button><button type="button" onClick={() => { setEditing(false); announce('Editing finished for this preview') }} className={`${pill} px-4 text-sm`}>Done</button></>}
+          <button type="button" onClick={() => routerNavigate('/')} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#ded4c1] bg-[#fbf8ef] px-3 text-xs font-bold text-forest transition hover:bg-[#ebe6d8] sm:text-sm" aria-label="Back to CIVIME main page"><Icon name="home" size={16} /><span className="hidden sm:inline">Home</span></button>
           <button type="button" aria-label={unread ? 'Notifications, unread' : 'Notifications'} onClick={() => open({ kind: 'notifications' })} className="relative grid size-11 place-items-center rounded-full hover:bg-white/80"><Icon name="bell" size={23} />{unread && <span className="absolute top-2 right-2 size-[10px] rounded-full bg-[#d7371c]" />}</button>
           <div className="relative">
             <button type="button" aria-label={`Profile menu for ${data.name}`} aria-expanded={menu} aria-controls="profile-menu" onKeyDown={e => { if (e.key === 'Escape') setMenu(false) }} onClick={() => setMenu(v => !v)} className="flex min-h-11 items-center gap-2 rounded-full px-1 text-sm font-bold whitespace-nowrap"><span className="grid min-h-[30px] min-w-[30px] place-items-center rounded-full bg-forest px-1 text-base font-medium text-white">{data.initials}</span><span className="hidden max-w-40 truncate sm:inline">{data.name}</span><Icon name="down" size={14} /></button>
             {menu && <div id="profile-menu" className="absolute top-full right-0 z-40 grid w-52 rounded-xl border border-line bg-paper p-2 shadow-xl" onKeyDown={e => { if (e.key === 'Escape') { setMenu(false); e.currentTarget.parentElement?.querySelector('button')?.focus() } }}>
               <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold hover:bg-white" onClick={() => goToPage('profile')}>My Profile</button>
-              <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold text-[#992f12] hover:bg-white" onClick={() => { localStorage.removeItem(USER_STORAGE_KEY); routerNavigate('/login', { replace: true }) }}>Log out</button>
+              <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold hover:bg-white" onClick={() => routerNavigate('/')}>Main Website</button>
+              <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold text-[#992f12] hover:bg-white" onClick={() => { localStorage.removeItem(USER_STORAGE_KEY); window.dispatchEvent(new Event('civime-user-change')); routerNavigate('/login', { replace: true }) }}>Log out</button>
             </div>}
           </div>
         </div>
@@ -507,9 +539,16 @@ export default function CustomerWorkspace() {
             {project.id && <button type="button" className={`${softButton} text-[#992f12]`} onClick={async () => {
               if (result !== 'delete') { setResult('delete'); return }
               try {
-                await fetch(`${API_BASE_URL}/api/customer/projects/${project.id}`, { method: 'DELETE' })
+                const user = getLoggedInUser()
+                const res = await fetch(`${API_BASE_URL}/api/customer/projects/${project.id}`, {
+                  method: 'DELETE',
+                  headers: authHeaders(user),
+                })
+                if (!res.ok) throw new Error((await res.json()).error || 'Could not delete project')
               } catch (err) {
                 console.error('Delete project backend error:', err)
+                announce('Could not delete the project from your account. Please try again.')
+                return
               }
               set('projects', data.projects.filter(p => p.id !== project.id))
               setPanel(null)

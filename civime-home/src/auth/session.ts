@@ -1,5 +1,6 @@
 export type CivimeUser = {
   id?: string;
+  token?: string;
   full_name?: string;
   name?: string;
   email?: string;
@@ -24,6 +25,10 @@ export function readCivimeUser(): CivimeUser | null {
 
 export function isEngineer(user: CivimeUser | null): boolean {
   return user?.role === "engineer" || user?.role === "provider";
+}
+
+export function authHeaders(user: CivimeUser | null = readCivimeUser()): Record<string, string> {
+  return user?.token ? { Authorization: `Bearer ${user.token}` } : {};
 }
 
 export function dashboardPath(user: CivimeUser | null): string {
