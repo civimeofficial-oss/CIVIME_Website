@@ -27,13 +27,22 @@ const faqs = [
 ];
 
 const contactChannels = [
-  { label: "Email", path: "M3 6h18v12H3zM3 7l9 6 9-6" },
+  {
+    label: "Email",
+    value: "civmeofficial@gmail.com",
+    href: "mailto:civmeofficial@gmail.com",
+    path: "M3 6h18v12H3zM3 7l9 6 9-6",
+  },
   {
     label: "Phone",
+    value: "+91 9146059446",
+    href: "tel:+919146059446",
     path: "M8 3H5a2 2 0 0 0-2 2 16 16 0 0 0 16 16 2 2 0 0 0 2-2v-3l-5-2-2 2a12 12 0 0 1-6-6l2-2z",
   },
   {
     label: "Office address",
+    value: "Karvenagar, Pune",
+    href: "https://maps.google.com/?q=Karvenagar%2C%20Pune",
     path: "M20 10c0 5-8 11-8 11s-8-6-8-11a8 8 0 1 1 16 0ZM12 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
   },
 ];
@@ -246,9 +255,8 @@ export function Contact() {
 
               {feedback && (
                 <p
-                  className={`text-sm font-semibold ${
-                    status === "success" ? "text-forest" : "text-red-700"
-                  }`}
+                  className={`text-sm font-semibold ${status === "success" ? "text-forest" : "text-red-700"
+                    }`}
                 >
                   {feedback}
                 </p>
@@ -261,10 +269,10 @@ export function Contact() {
           <Blueprint className="pointer-events-none absolute right-0 bottom-1 -z-10 w-[64%] text-bronze/25" />
           <h2 className="font-editorial text-2xl sm:text-3xl">Contact information</h2>
           <p className="mt-2 text-sm leading-relaxed">
-            Official contact channels have not been published.
+            Reach CIVIME by email or phone, or find our office in Karvenagar, Pune.
           </p>
           <dl className="mt-5 grid gap-2 text-sm">
-            {contactChannels.map(({ label, path }) => (
+            {contactChannels.map(({ label, value, href, path }) => (
               <div
                 key={label}
                 className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-white/20 bg-white/8 px-3 py-2 backdrop-blur-sm transition-colors hover:border-white/35 hover:bg-white/12"
@@ -287,34 +295,67 @@ export function Contact() {
                   </span>
                   {label}
                 </dt>
-                <dd className="text-ivory">Not yet published</dd>
+                <dd>
+                  <a
+                    href={href}
+                    target={label === "Office address" ? "_blank" : undefined}
+                    rel={label === "Office address" ? "noreferrer" : undefined}
+                    className="text-right text-ivory underline decoration-white/35 underline-offset-4 transition-colors hover:text-[#ecd6bc]"
+                  >
+                    {value}
+                  </a>
+                </dd>
               </div>
             ))}
           </dl>
-          <div className="mt-auto pt-5">
-            <p className="text-sm font-bold">Social channels</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {[
-                ["linkedin", "LinkedIn"],
-                ["instagram", "Instagram"],
-                ["youtube", "YouTube"],
-              ].map(([icon, name]) => (
-                <span
-                  key={name}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-forest/90 px-3 py-2 text-sm"
-                  title="Official link not provided"
-                >
-                  <Icon
-                    name={icon as "linkedin" | "instagram" | "youtube"}
-                    size={16}
-                    className="text-[#ecd6bc]"
-                  />
-                  {name}
-                </span>
-              ))}
-            </div>
-            <p className="mt-3 text-sm">Official social links are not available yet.</p>
-          </div>
+          
+<div className="mt-auto pt-5">
+  <p className="text-sm font-bold">Social channels</p>
+
+  <div className="mt-2 flex flex-wrap gap-2">
+    {[
+      {
+        icon: "linkedin",
+        name: "LinkedIn",
+        href: "https://www.linkedin.com/company/civimee/",
+      },
+      {
+        icon: "instagram",
+        name: "Instagram",
+        href: "https://www.instagram.com/civime.official",
+      },
+      {
+        icon: "youtube",
+        name: "YouTube",
+        href: "YOUR_YOUTUBE_URL",
+      },
+    ].map(({ icon, name, href }) => (
+      <a
+        key={name}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5
+        rounded-full border border-white/30
+        bg-forest/90 px-3 py-2 text-sm
+        transition-colors hover:bg-white/15"
+        title={`Follow CIVIME on ${name}`}
+      >
+        <Icon
+          name={icon as "linkedin" | "instagram" | "youtube"}
+          size={16}
+          className="text-[#ecd6bc]"
+        />
+        {name}
+      </a>
+    ))}
+  </div>
+
+  <p className="mt-3 text-sm">
+    Follow CIVIME for the latest updates.
+  </p>
+</div>
+
         </aside>
 
         <div className="grid gap-3 rounded-[22px] border border-rule bg-[#eee8de] p-3 sm:p-4 lg:col-span-2 lg:grid-cols-[minmax(0,.68fr)_minmax(0,1.5fr)]">
