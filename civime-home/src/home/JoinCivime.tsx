@@ -2,6 +2,7 @@ import { Link } from "react-router";
 
 import { Blueprint, Icon } from "../components/Artwork";
 import { shell, primaryButton, outlineButton } from "../styles/classes";
+import { SectionHeader } from "../components/Headings";
 
 export function JoinCivime() {
   return (
@@ -10,9 +11,7 @@ export function JoinCivime() {
     >
       <Blueprint className="pointer-events-none absolute top-0 -right-14 -z-10 h-[180%] w-[50%] text-forest/20" />
       <div>
-        <h2 className="font-editorial text-[clamp(1.8rem,3.4vw,3rem)] leading-tight tracking-tight">
-          Your Next Project Starts Here.
-        </h2>
+        <SectionHeader eyebrow="Get started" title="Your Next Project Starts Here." titleClassName="text-[clamp(1.8rem,3.4vw,3rem)] leading-tight" />
         <p className="mt-1 text-sm font-semibold">
           Explore the expertise you might need, or preview how to join CIVIME.
         </p>

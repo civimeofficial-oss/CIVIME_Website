@@ -8,18 +8,15 @@ function BrandMark() {
     <Link
       to="/"
       aria-label="CIVIME home"
-      className="inline-flex min-h-11 shrink-0 items-center gap-2 font-extrabold tracking-[-.04em] text-white"
+      className="inline-flex min-h-11 shrink-0 items-center"
     >
-      <svg aria-hidden="true" viewBox="0 0 40 40" fill="none" className="size-8 shrink-0 sm:size-9">
-        <path
-          d="M33 7a17 17 0 1 0 .2 26l-5-5a10 10 0 1 1-.1-15M10 22a10 10 0 0 0 18 6"
-          stroke="#e87c29"
-          strokeWidth="3.6"
-          strokeLinecap="round"
-        />
-        <circle cx="20" cy="20" r="5.5" fill="#e87c29" />
-      </svg>
-      <span className="text-[20px] leading-none sm:text-[22px]">CIVIME</span>
+      <img
+        src="/civime-logo-white.png"
+        alt=""
+        width="810"
+        height="323"
+        className="h-7 w-auto object-contain sm:h-8"
+      />
     </Link>
   );
 }
@@ -91,10 +88,10 @@ export function AboutCivime() {
       )}
 
       {/* Headline layer sitting behind the engineers' hard hats on desktop */}
-      <header className="relative z-10 px-4 pt-6 text-center sm:px-8 md:pointer-events-none md:absolute md:inset-x-0 md:top-[5.5%] md:pt-0">
+      <header className="relative z-10 px-4 pt-6 text-center sm:px-8 md:pointer-events-none md:absolute md:inset-x-0 md:top-[5.5%] md:pt-0 md:pl-[7%] md:text-left">
         <h2
           id="about-civime-title"
-          className="font-poster text-[clamp(3.1rem,11.5vw,9.4rem)] leading-[0.9] tracking-[0.015em] text-[#050505] uppercase"
+          className="font-poster text-[clamp(3.1rem,11.5vw,9.4rem)] leading-[0.9] tracking-[0.015em] whitespace-nowrap text-[#050505] uppercase"
         >
           About CIVIME
         </h2>
@@ -190,7 +187,7 @@ export function AboutCivime() {
           <BrandMark />
           <span aria-hidden="true" className="hidden h-7 w-px bg-white/80 sm:block" />
           <span className="text-[14px] leading-none font-semibold tracking-[-0.01em] text-white sm:text-[16px] lg:text-[17px]">
-            Connect. Build. <span className="text-[#e87c29]">Grow</span>
+            Connect - Build- <span className="text-[#ffffff]">Grow</span>
           </span>
         </div>
       </div>

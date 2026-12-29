@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { Blueprint, Icon } from "../components/Artwork";
 import { shell } from "../styles/classes";
+import { SectionHeader } from "../components/Headings";
 const testimonials = [
   {
     number: '01', perspective: 'Customer', initials: 'SA', name: 'Swapnpurti Associates', role: 'Customer / Project Client',
@@ -29,8 +30,7 @@ export function Testimonials() {
   return <section id="testimonials" aria-labelledby="testimonials-title" className={`${shell} relative isolate mt-10 grid items-center gap-6 overflow-hidden rounded-[28px] border border-[#e0d2be] bg-[#fcf9f2] bg-[radial-gradient(ellipse_at_0%_100%,#e9e9db,transparent_62%)] p-4 sm:gap-8 sm:p-7 md:grid-cols-[minmax(0,.77fr)_minmax(0,1.23fr)] lg:gap-10 lg:p-9`}>
     <Blueprint className="pointer-events-none absolute bottom-0 -left-4 -z-10 w-80 max-w-[42%] text-[#b0a48c]/25" />
     <header className="min-w-0">
-      <p className="inline-flex min-h-7 items-center gap-2 rounded-full border border-[#d9c5ab] bg-[#fffcf6] px-3 text-sm font-semibold text-[#6f442a]"><span aria-hidden="true" className="size-2 rounded-full bg-[#b95522]" /> Testimonials</p>
-      <h2 id="testimonials-title" className="mt-3 font-editorial text-[clamp(2rem,3.9vw,3.7rem)] leading-[1.02] tracking-tight text-forest">Two sides of <em className="block text-[#8e461f]">a better build.</em></h2>
+      <SectionHeader eyebrow="Testimonials" title="Two sides of a better build." titleId="testimonials-title" />
       <p id="testimonials-disclaimer" className="mt-3 max-w-[34ch] text-sm leading-relaxed text-[#484e44]">Illustrative feedback from a customer and an engineer. Final wording pending approval.</p>
       <Link to="/contact#write-an-inquiry" className="group mt-2 inline-flex min-h-11 items-center gap-2 rounded-full text-sm font-bold text-forest hover:underline">Preview the feedback form <Icon name="arrow" size={16} className="motion-safe:transition-transform motion-safe:group-hover:translate-x-1" /></Link>
     </header>

@@ -6,11 +6,64 @@ require('dotenv').config();
 const pool = require('./db');
 
 const app = express();
-app.use(cors());
-app.use(express.json());
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error('Origin is not allowed'));
+  },
+}));
+app.use(express.json({ limit: '2mb' }));
+
+function rateLimit(maxRequests, windowMs) {
+  const windows = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    const window = windows.get(key);
+    if (!window || now - window.startedAt >= windowMs) {
+      windows.set(key, { startedAt: now, count: 1 });
+      return next();
+    }
+    window.count += 1;
+    if (window.count > maxRequests) {
+      res.set('Retry-After', String(Math.ceil((windowMs - (now - window.startedAt)) / 1000)));
+      return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+    }
+    next();
+  };
+}
+
+app.use('/api/auth/login', rateLimit(10, 15 * 60 * 1000));
+app.use('/api/auth/register', rateLimit(8, 60 * 60 * 1000));
+app.use('/api/contact', rateLimit(15, 60 * 60 * 1000));
+
+function sendServerError(res, error, operation) {
+  console.error(`${operation} failed:`, error);
+  if (!res.headersSent) res.status(500).json({ error: 'Something went wrong. Please try again.' });
+}
+
+function validDateOnly(value) {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function invalidOptionalText(value, maxLength) {
+  return value !== undefined && value !== null && (typeof value !== 'string' || value.length > maxLength);
+}
 
 // In production, set a stable, randomly generated AUTH_SECRET in the environment.
 // The generated fallback keeps local development usable and invalidates sessions on restart.
+if (process.env.NODE_ENV === 'production' &&
+    (!process.env.AUTH_SECRET || Buffer.byteLength(process.env.AUTH_SECRET, 'utf8') < 32 ||
+     process.env.AUTH_SECRET.includes('replace-with'))) {
+  throw new Error('Set AUTH_SECRET to a unique random value of at least 32 bytes in production.');
+}
 const authSecret = process.env.AUTH_SECRET || crypto.randomBytes(32).toString('hex');
 
 function createAuthToken(user) {
@@ -131,8 +184,7 @@ app.get('/api/catalog', async (req, res) => {
       engineers,
     });
   } catch (err) {
-    console.error('Catalog error:', err.message);
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Catalog request');
   }
 });
 
@@ -144,7 +196,7 @@ app.get('/api/projects', async (req, res) => {
     );
     res.json(result.rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Project list request');
   }
 });
 
@@ -155,7 +207,7 @@ app.get('/api/engineers', async (req, res) => {
     );
     res.json(result.rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Engineer list request');
   }
 });
 
@@ -166,41 +218,53 @@ app.get('/api/categories', async (req, res) => {
     );
     res.json(result.rows);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Category list request');
   }
 });
 
 // 2. Contact form -> contact_messages
 app.post('/api/contact', async (req, res) => {
-  const { name, email, message } = req.body;
-  if (!name || !email || !message) {
-    return res.status(400).json({ error: 'All fields required' });
+  const { name, email, message } = req.body || {};
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const cleanMessage = typeof message === 'string' ? message.trim() : '';
+  if (!cleanName || !cleanEmail || !cleanMessage) {
+    return res.status(400).json({ error: 'Name, email and message are required.' });
+  }
+  if (cleanName.length > 120 || cleanEmail.length > 254 || cleanMessage.length > 5000 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return res.status(400).json({ error: 'Please check the contact details and message length.' });
   }
   try {
     const result = await pool.query(
       'INSERT INTO contact_messages (name, email, message) VALUES ($1,$2,$3) RETURNING *',
-      [name, email, message]
+      [cleanName, cleanEmail, cleanMessage]
     );
-    res.status(201).json(result.rows[0]);
+    res.status(201).json({ id: result.rows[0].id, message: 'Your message was saved.' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Contact form submission');
   }
 });
 
 // 3. Register form -> users
 app.post('/api/auth/register', async (req, res) => {
-  const { full_name, email, phone, password, role, location, specialization, qualifications } = req.body;
+  const { full_name, email, phone, password, role, location, specialization, qualifications } = req.body || {};
   const normalizedName = typeof full_name === 'string' ? full_name.trim() : '';
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   const accountRole = role === 'provider' ? 'provider' : role === 'customer' || !role ? 'customer' : null;
-  if (!normalizedName || !normalizedEmail || typeof password !== 'string' || password.length < 8) {
-    return res.status(400).json({ error: 'Name, valid email, and a password of at least 8 characters are required' });
+  if (!normalizedName || normalizedName.length > 120 || !normalizedEmail || normalizedEmail.length > 254 ||
+      typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+    return res.status(400).json({ error: 'Enter a name and valid email, and use a password between 8 and 72 UTF-8 bytes.' });
   }
   if (!accountRole) {
     return res.status(400).json({ error: 'Only customer and provider accounts can register' });
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     return res.status(400).json({ error: 'Enter a valid email address' });
+  }
+  if (invalidOptionalText(phone, 40) || invalidOptionalText(location, 160) ||
+      invalidOptionalText(specialization, 100) || invalidOptionalText(qualifications, 10000)) {
+    return res.status(400).json({ error: 'One or more profile fields are too long or invalid.' });
   }
   let client;
   try {
@@ -211,7 +275,10 @@ app.post('/api/auth/register', async (req, res) => {
       `INSERT INTO users (full_name, email, phone, location, specialization, qualifications, password_hash, role)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        RETURNING id, full_name, email, phone, location, specialization, qualifications, role`,
-      [normalizedName, normalizedEmail, phone || null, location || null, specialization || null, qualifications || null, hash, accountRole]
+      [normalizedName, normalizedEmail, typeof phone === 'string' ? phone.trim() || null : null,
+        typeof location === 'string' ? location.trim() || null : null,
+        typeof specialization === 'string' ? specialization.trim() || null : null,
+        typeof qualifications === 'string' ? qualifications.trim() || null : null, hash, accountRole]
     );
     const user = result.rows[0];
     if (accountRole === 'provider') {
@@ -219,15 +286,18 @@ app.post('/api/auth/register', async (req, res) => {
       await client.query(
         `INSERT INTO provider_profiles (user_id, business_name, bio, city)
          VALUES ($1,$2,$3,$4)`,
-        [user.id, providerName, qualifications || null, location || null]
+        [user.id, providerName, typeof qualifications === 'string' ? qualifications.trim() || null : null,
+          typeof location === 'string' ? location.trim() || null : null]
       );
       await client.query(
         `INSERT INTO engineers (id, name, role, location, detail, skills, portfolio)
          VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role,
            location=EXCLUDED.location, detail=EXCLUDED.detail, skills=EXCLUDED.skills`,
-        [user.id, user.full_name, specialization || 'Civil Engineer', location || 'Not specified',
-          qualifications || 'CIVIME provider profile.', specialization ? [specialization] : [], 'market-villa']
+        [user.id, user.full_name, typeof specialization === 'string' ? specialization.trim() || 'Civil Engineer' : 'Civil Engineer',
+          typeof location === 'string' ? location.trim() || 'Not specified' : 'Not specified',
+          typeof qualifications === 'string' ? qualifications.trim() || 'CIVIME provider profile.' : 'CIVIME provider profile.',
+          typeof specialization === 'string' && specialization.trim() ? [specialization.trim()] : [], 'market-villa']
       );
     }
     await client.query('COMMIT');
@@ -237,7 +307,7 @@ app.post('/api/auth/register', async (req, res) => {
     if (err.code === '23505') {
       return res.status(409).json({ error: 'Email already registered' });
     }
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Registration');
   } finally {
     client?.release();
   }
@@ -245,13 +315,14 @@ app.post('/api/auth/register', async (req, res) => {
 
 // 4. Login form
 app.post('/api/auth/login', async (req, res) => {
-  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  const { password } = req.body;
-  if (!email || !password) {
+  const body = req.body || {};
+  const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const password = body.password;
+  if (!email || typeof password !== 'string' || Buffer.byteLength(password, 'utf8') > 72) {
     return res.status(400).json({ error: 'Email and password required' });
   }
   try {
-    const result = await pool.query('SELECT * FROM users WHERE email=$1', [
+    const result = await pool.query('SELECT id, full_name, email, phone, location, specialization, qualifications, role, password_hash FROM users WHERE email=$1', [
       email,
     ]);
     if (result.rows.length === 0) {
@@ -274,16 +345,21 @@ app.post('/api/auth/login', async (req, res) => {
       token: createAuthToken(user),
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Login');
   }
 });
 
 app.patch('/api/auth/profile', authenticate, async (req, res) => {
-  const { full_name, email, phone, location, specialization, qualifications } = req.body;
+  const { full_name, email, phone, location, specialization, qualifications } = req.body || {};
   const normalizedName = typeof full_name === 'string' ? full_name.trim() : '';
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   if (!normalizedName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
     return res.status(400).json({ error: 'A name and valid email address are required' });
+  }
+  if (normalizedName.length > 120 || normalizedEmail.length > 254 || invalidOptionalText(phone, 40) ||
+      invalidOptionalText(location, 160) || invalidOptionalText(specialization, 100) ||
+      invalidOptionalText(qualifications, 10000)) {
+    return res.status(400).json({ error: 'One or more profile fields are too long or invalid.' });
   }
 
   let client;
@@ -294,8 +370,10 @@ app.patch('/api/auth/profile', authenticate, async (req, res) => {
       `UPDATE users SET full_name=$1, email=$2, phone=$3, location=$4,
        specialization=$5, qualifications=$6 WHERE id=$7
        RETURNING id, full_name, email, phone, location, specialization, qualifications, role`,
-      [normalizedName, normalizedEmail, phone || null, location || null,
-        specialization || null, qualifications || null, req.user.id]
+      [normalizedName, normalizedEmail, typeof phone === 'string' ? phone.trim() || null : null,
+        typeof location === 'string' ? location.trim() || null : null,
+        typeof specialization === 'string' ? specialization.trim() || null : null,
+        typeof qualifications === 'string' ? qualifications.trim() || null : null, req.user.id]
     );
     if (!result.rows.length) {
       await client.query('ROLLBACK');
@@ -318,7 +396,7 @@ app.patch('/api/auth/profile', authenticate, async (req, res) => {
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     if (err.code === '23505') return res.status(409).json({ error: 'Email already registered' });
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Profile update');
   } finally {
     client?.release();
   }
@@ -359,7 +437,7 @@ app.get('/api/customer/:userId/dashboard', authenticate, requireRoles('customer'
       favorites: favRes.rows,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Customer dashboard request');
   }
 });
 
@@ -376,7 +454,27 @@ app.post('/api/bookings', authenticate, requireRoles('customer'), async (req, re
     budget,
     scheduled_at,
     notes,
-  } = req.body;
+  } = req.body || {};
+
+  const cleanTitle = typeof title === 'string' ? title.trim() : '';
+  const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+  if ([service_id, project_id, engineer_id].some((value) => value !== undefined && value !== null &&
+      (typeof value !== 'string' || value.length > 80)) ||
+      invalidOptionalText(title, 200) || invalidOptionalText(notes, 5000) ||
+      invalidOptionalText(category, 100) || invalidOptionalText(location, 160) ||
+      invalidOptionalText(budget, 80) ||
+      (scheduled_at !== undefined && scheduled_at !== null && typeof scheduled_at !== 'string')) {
+    return res.status(400).json({ error: 'Check the project request fields.' });
+  }
+  if (!service_id && !project_id && !engineer_id) {
+    return res.status(400).json({ error: 'Choose a service, project, or engineer for this request.' });
+  }
+  if (cleanTitle.length > 200 || cleanNotes.length > 5000) {
+    return res.status(400).json({ error: 'The title or notes are too long.' });
+  }
+  if (scheduled_at && !Number.isFinite(Date.parse(scheduled_at))) {
+    return res.status(400).json({ error: 'Enter a valid scheduled date.' });
+  }
 
   try {
     const result = await pool.query(
@@ -389,24 +487,84 @@ app.post('/api/bookings', authenticate, requireRoles('customer'), async (req, re
         service_id || null,
         project_id || null,
         engineer_id || null,
-        title || null,
+        cleanTitle || null,
         category || null,
         location || null,
         budget || null,
         scheduled_at || null,
-        notes || null,
+        cleanNotes || null,
       ]
     );
     res.status(201).json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Booking creation');
+  }
+});
+
+// Providers see only requests addressed to their own directory profile.
+app.get('/api/provider/workspace', authenticate, requireRoles('provider'), async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT b.id, b.project_id, b.title, b.category, b.location, b.budget,
+              b.scheduled_at, b.status, b.created_at, p.image,
+              u.full_name AS client_name
+       FROM bookings b
+       JOIN users u ON u.id = b.customer_id
+       LEFT JOIN projects p ON p.id = b.project_id
+       WHERE b.engineer_id = $1
+       ORDER BY b.created_at DESC`,
+      [req.user.id]
+    );
+    const toProject = (row) => ({
+      id: row.id,
+      title: row.title || 'Project inquiry',
+      client: row.client_name,
+      location: row.location || 'Location not provided',
+      discipline: row.category || 'General inquiry',
+      image: row.image ? `/civime/${row.image}.webp` : '',
+      progress: row.status === 'completed' ? 100 : 0,
+      due: row.scheduled_at ? new Date(row.scheduled_at).toLocaleDateString('en-GB') : 'To be agreed',
+    });
+    const requests = result.rows.filter((row) => row.status === 'pending').map((row) => ({
+      id: row.id,
+      title: row.title || 'Project inquiry',
+      client: row.client_name,
+      location: row.location || 'Location not provided',
+      discipline: row.category || 'General inquiry',
+      budget: row.budget || 'To be discussed',
+      received: new Date(row.created_at).toLocaleDateString('en-GB'),
+      image: row.image ? `/civime/${row.image}.webp` : '',
+    }));
+    const projects = result.rows.filter((row) => ['confirmed', 'completed'].includes(row.status)).map(toProject);
+    res.json({ projects, requests });
+  } catch (err) {
+    sendServerError(res, err, 'Provider workspace request');
+  }
+});
+
+app.patch('/api/provider/bookings/:id/status', authenticate, requireRoles('provider'), async (req, res) => {
+  const status = req.body?.status;
+  if (!['confirmed', 'cancelled'].includes(status)) {
+    return res.status(400).json({ error: 'Choose confirmed or cancelled.' });
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE bookings SET status=$1
+       WHERE id=$2 AND engineer_id=$3 AND status='pending'
+       RETURNING id, status`,
+      [status, req.params.id, req.user.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Request not found or already reviewed.' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    sendServerError(res, err, 'Provider request update');
   }
 });
 
 // 3. Update booking status
 app.patch('/api/bookings/:id/status', authenticate, requireRoles('admin'), async (req, res) => {
   const { id } = req.params;
-  const { status } = req.body;
+  const { status } = req.body || {};
   const allowed = ['pending', 'confirmed', 'completed', 'cancelled'];
   if (!allowed.includes(status)) {
     return res.status(400).json({ error: 'Invalid status' });
@@ -421,15 +579,15 @@ app.patch('/api/bookings/:id/status', authenticate, requireRoles('admin'), async
     }
     res.json(result.rows[0]);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Booking status update');
   }
 });
 
 // 4. Favorites (optional if UI uses save/heart)
 app.post('/api/customer/:userId/favorites', authenticate, requireRoles('customer'), requireOwnUser, async (req, res) => {
   const { userId } = req.params;
-  const { item_type, item_id } = req.body;
-  if (!item_type || !item_id) {
+  const { item_type, item_id } = req.body || {};
+  if (!['project', 'engineer'].includes(item_type) || typeof item_id !== 'string' || !item_id.trim() || item_id.length > 80) {
     return res.status(400).json({ error: 'item_type and item_id required' });
   }
   try {
@@ -442,7 +600,7 @@ app.post('/api/customer/:userId/favorites', authenticate, requireRoles('customer
     );
     res.status(201).json(result.rows[0] || { message: 'Already saved' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Customer favorite update');
   }
 });
 // --- Customer Projects CRUD (for CustomerWorkspace) ---
@@ -482,7 +640,7 @@ app.get('/api/customer/:userId/projects', authenticate, requireRoles('customer')
     );
     res.json(result.rows.map(mapCustomerProject));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Customer project list request');
   }
 });
 
@@ -501,10 +659,20 @@ app.post('/api/customer/projects', authenticate, requireRoles('customer'), async
     brief,
     conceptDate,
     plan,
-  } = req.body;
+  } = req.body || {};
 
-  if (!title) {
+  if (typeof title !== 'string' || !title.trim()) {
     return res.status(400).json({ error: 'title is required' });
+  }
+  if (title.trim().length > 200 || (image !== undefined && image !== null &&
+      (typeof image !== 'string' || image.length > 1_500_000)) ||
+      !validDateOnly(created) || !validDateOnly(end) || !validDateOnly(conceptDate) ||
+      !Number.isInteger(progress ?? 0) || (progress ?? 0) < 0 || (progress ?? 0) > 100 ||
+      invalidOptionalText(id, 80) || invalidOptionalText(type, 100) || invalidOptionalText(status, 40) ||
+      invalidOptionalText(engineerId, 80) ||
+      (brief != null && (typeof brief !== 'string' || brief.length > 10000)) ||
+      (plan != null && (typeof plan !== 'string' || plan.length > 10000))) {
+    return res.status(400).json({ error: 'Check the project title and image size.' });
   }
 
   try {
@@ -514,9 +682,9 @@ app.post('/api/customer/projects', authenticate, requireRoles('customer'), async
        VALUES ($1,$2,$3,$4,COALESCE($5, CURRENT_DATE),$6,$7,$8,$9,$10,$11,$12,$13)
        RETURNING *`,
       [
-        id || String(Date.now()),
+        typeof id === 'string' && id.trim() ? id.trim() : crypto.randomUUID(),
         req.user.id,
-        title,
+        title.trim(),
         image || null,
         created || null,
         end || null,
@@ -531,7 +699,7 @@ app.post('/api/customer/projects', authenticate, requireRoles('customer'), async
     );
     res.status(201).json(mapCustomerProject(result.rows[0]));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Customer project creation');
   }
 });
 
@@ -550,7 +718,17 @@ app.patch('/api/customer/projects/:id', authenticate, requireRoles('customer'), 
     brief,
     conceptDate,
     plan,
-  } = req.body;
+  } = req.body || {};
+
+  if ((title !== undefined && (typeof title !== 'string' || !title.trim() || title.trim().length > 200)) ||
+      (image !== undefined && image !== null && (typeof image !== 'string' || image.length > 1_500_000)) ||
+      !validDateOnly(created) || !validDateOnly(end) || !validDateOnly(conceptDate) ||
+      (progress !== undefined && (!Number.isInteger(progress) || progress < 0 || progress > 100)) ||
+      invalidOptionalText(type, 100) || invalidOptionalText(status, 40) || invalidOptionalText(engineerId, 80) ||
+      (brief != null && (typeof brief !== 'string' || brief.length > 10000)) ||
+      (plan != null && (typeof plan !== 'string' || plan.length > 10000))) {
+    return res.status(400).json({ error: 'Check the project fields and dates.' });
+  }
 
   try {
     const result = await pool.query(
@@ -564,7 +742,7 @@ app.patch('/api/customer/projects/:id', authenticate, requireRoles('customer'), 
          status = COALESCE($7, status),
          engineer_id = COALESCE($8, engineer_id),
          brief = COALESCE($9, brief),
-         concept_date = COALESCE($10, concept_date),
+         concept_date = CASE WHEN $15::boolean THEN NULLIF($10::text, '')::date ELSE concept_date END,
          plan = COALESCE($11, plan)
        WHERE id = $12 AND customer_id = $13
        RETURNING *`,
@@ -582,7 +760,8 @@ app.patch('/api/customer/projects/:id', authenticate, requireRoles('customer'), 
         plan ?? null,
         id,
         req.user.id,
-        Object.prototype.hasOwnProperty.call(req.body, 'end'),
+        Object.prototype.hasOwnProperty.call(req.body || {}, 'end'),
+        Object.prototype.hasOwnProperty.call(req.body || {}, 'conceptDate'),
       ]
     );
     if (!result.rows.length) {
@@ -590,7 +769,7 @@ app.patch('/api/customer/projects/:id', authenticate, requireRoles('customer'), 
     }
     res.json(mapCustomerProject(result.rows[0]));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Customer project update');
   }
 });
 
@@ -604,10 +783,20 @@ app.delete('/api/customer/projects/:id', authenticate, requireRoles('customer'),
     if (!result.rows.length) return res.status(404).json({ error: 'Project not found' });
     res.json({ message: 'Deleted' });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    sendServerError(res, err, 'Customer project deletion');
   }
 });
+app.use('/api', (req, res) => res.status(404).json({ error: 'API route not found.' }));
+
 const PORT = process.env.PORT || 5000;
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  console.error('Request parsing or middleware error:', err);
+  if (err.status === 413) return res.status(413).json({ error: 'Request is too large.' });
+  if (err.status >= 400 && err.status < 500) return res.status(err.status).json({ error: 'Invalid request.' });
+  return res.status(500).json({ error: 'Something went wrong. Please try again.' });
+});
+
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Backend running on http://localhost:${PORT}`);
 });

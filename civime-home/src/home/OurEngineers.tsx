@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { categories, cities, engineers, projects, specialties, type Engineer } from "../data/catalog";
 import { Icon, Photo, type IconName } from "../components/Artwork";
 import { shell, surface, primaryButton } from "../styles/classes";
+import { SectionHeader } from "../components/Headings";
 const catalogFigures = [
   { icon: 'folder', value: projects.length, label: 'Illustrative Projects' },
   { icon: 'building', value: categories.length, label: 'Project Categories' },
@@ -119,7 +120,7 @@ function EngineerSlideshow() {
 export function OurEngineers() {
   return <section id="engineers" aria-labelledby="featured-engineers-title" className={`${shell} mt-10 grid items-center gap-7 rounded-[22px] border border-rule bg-linen px-4 py-6 shadow-paper sm:mt-16 sm:px-7 sm:py-8 md:grid-cols-[minmax(0,1.45fr)_minmax(16rem,1fr)] md:gap-8 lg:px-9 lg:py-10 xl:gap-10`}>
     <div className="min-w-0 text-center">
-      <h2 id="featured-engineers-title" className="font-editorial text-[clamp(2.3rem,4.6vw,4.65rem)] leading-[1.06] tracking-[-.045em] text-forest">Meet the People Behind <span className="mt-2 block text-copper sm:mt-4">Great Spaces</span></h2>
+      <SectionHeader eyebrow="Featured engineers" title="Meet the People Behind Great Spaces" titleId="featured-engineers-title" align="center" titleClassName="max-w-[20ch]" />
       <p className="mx-auto mt-6 max-w-[44ch] text-sm leading-relaxed text-[#52554d]">These profiles illustrate engineering roles.<br className="hidden lg:block" /> They do not represent verified professionals available for hire.</p>
       <Link className={`${primaryButton} mt-5`} to="/engineers">View All Engineers</Link>
       <dl aria-label="Preview catalog counts" className="mx-auto mt-7 grid max-w-[44rem] grid-cols-2 overflow-hidden rounded-[16px] border border-[#e3dacd] bg-[#faf8f2] text-left xl:mt-10 xl:grid-cols-4">

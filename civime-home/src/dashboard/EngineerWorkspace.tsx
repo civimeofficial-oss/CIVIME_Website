@@ -21,9 +21,10 @@ import {
   Search,
   UserRound,
 } from "lucide-react";
-import { accountInitials, accountName, authHeaders, readCivimeUser, USER_STORAGE_KEY, type CivimeUser } from "../auth/session";
+import { accountInitials, accountName, authHeaders, readCivimeUser, saveCivimeUser, clearCivimeUser, type CivimeUser } from "../auth/session";
 import { AccountProfile } from "./AccountProfile";
-import { engineerProjects, projectRequests, type EngineerProject, type ProjectRequest } from "./engineer-data";
+import { apiFetch } from "../config/api";
+import type { EngineerProject, ProjectRequest } from "./engineer-data";
 import DesignStudio from "./DesignStudio";
 import "./EngineerWorkspace.css";
 
@@ -72,7 +73,7 @@ function Progress({ value }: { value: number }) {
 function ProjectCard({ project, compact = false }: { project: EngineerProject; compact?: boolean }) {
   return (
     <article className={`ew-project-card${compact ? " ew-project-card--compact" : ""}`}>
-      <img src={project.image} alt="" />
+      <img src={project.image || "/civime/dashboard/plan.webp"} alt="" />
       <div className="ew-project-info">
         <div className="ew-project-topline">
           <span className="ew-status"><span /> In progress</span>
@@ -87,18 +88,18 @@ function ProjectCard({ project, compact = false }: { project: EngineerProject; c
   );
 }
 
-function RequestCard({ request, onAccept, onPass }: { request: ProjectRequest; onAccept: () => void; onPass: () => void }) {
+function RequestCard({ request, onAccept, onPass, busy = false }: { request: ProjectRequest; onAccept: () => void; onPass: () => void; busy?: boolean }) {
   return (
     <article className="ew-request-card">
-      <img src={request.image} alt="" />
+      <img src={request.image || "/civime/dashboard/plan.webp"} alt="" />
       <div className="ew-request-copy">
         <div className="ew-request-meta"><span className="ew-new-tag">New request</span><span>{request.received}</span></div>
         <h3>{request.title}</h3>
         <p>{request.discipline}</p>
         <div className="ew-request-details"><span>{request.client}</span><span>{request.location}</span><strong>{request.budget}</strong></div>
         <div className="ew-request-actions">
-          <button type="button" className="ew-button ew-button--primary" onClick={onAccept}>Accept project <ArrowRight size={15} /></button>
-          <button type="button" className="ew-button ew-button--plain" onClick={onPass}>Pass</button>
+          <button type="button" className="ew-button ew-button--primary" disabled={busy} onClick={onAccept}>{busy ? "Saving…" : "Accept project"} <ArrowRight size={15} /></button>
+          <button type="button" className="ew-button ew-button--plain" disabled={busy} onClick={onPass}>Pass</button>
         </div>
       </div>
     </article>
@@ -114,14 +115,48 @@ export default function EngineerWorkspace() {
   const location = useLocation();
   const [user, setUser] = useState<CivimeUser>(() => readCivimeUser() ?? {});
   const [page, setPage] = useState<Page>(() => pageFromPath(location.pathname));
-  const [projects, setProjects] = useState(engineerProjects);
-  const [requests, setRequests] = useState(projectRequests);
+  const [projects, setProjects] = useState<EngineerProject[]>([]);
+  const [requests, setRequests] = useState<ProjectRequest[]>([]);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(true);
+  const [workspaceError, setWorkspaceError] = useState("");
+  const [savingRequest, setSavingRequest] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [profileMenu, setProfileMenu] = useState(false);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
   const [thread, setThread] = useState("villa");
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    let request: Promise<Response>;
+    try {
+      request = apiFetch("/api/provider/workspace", { headers: authHeaders(user) });
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : "Could not load your workspace.");
+      setLoadingWorkspace(false);
+      return;
+    }
+    request
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Could not load your workspace.");
+        return data as { projects: EngineerProject[]; requests: ProjectRequest[] };
+      })
+      .then((data) => {
+        if (!active) return;
+        setProjects(Array.isArray(data.projects) ? data.projects : []);
+        setRequests(Array.isArray(data.requests) ? data.requests : []);
+        setWorkspaceError("");
+      })
+      .catch((error) => {
+        if (active) setWorkspaceError(error instanceof Error ? error.message : "Could not load your workspace.");
+      })
+      .finally(() => {
+        if (active) setLoadingWorkspace(false);
+      });
+    return () => { active = false; };
+  }, [user.id, user.token]);
 
   useEffect(() => {
     const nextPage = pageFromPath(location.pathname);
@@ -156,7 +191,7 @@ export default function EngineerWorkspace() {
   }
 
   async function saveProfile(next: CivimeUser) {
-    const res = await fetch(`${import.meta.env.VITE_API_URL || "http://localhost:5000"}/api/auth/profile`, {
+    const res = await apiFetch("/api/auth/profile", {
       method: "PATCH",
       headers: { "Content-Type": "application/json", ...authHeaders(next) },
       body: JSON.stringify(next),
@@ -165,33 +200,46 @@ export default function EngineerWorkspace() {
     if (!res.ok) throw new Error(data.error || "Could not save profile");
     const saved = { ...next, ...data, token: next.token };
     setUser(saved);
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(saved));
+    saveCivimeUser(saved);
     window.dispatchEvent(new Event("civime-user-change"));
   }
 
-  function respondToRequest(request: ProjectRequest, accepted: boolean) {
-    setRequests((items) => items.filter((item) => item.id !== request.id));
-    if (accepted) {
-      const project: EngineerProject = {
-        id: request.id,
-        title: request.title,
-        client: request.client,
-        location: request.location,
-        discipline: request.discipline,
-        image: request.image,
-        progress: 0,
-        due: "To be agreed",
-      };
-      setProjects((items) => [project, ...items]);
-      setNotice(`${request.title} added to current projects.`);
-      go("projects");
-    } else {
-      setNotice(`Passed on ${request.title}.`);
+  async function respondToRequest(request: ProjectRequest, accepted: boolean) {
+    setSavingRequest(request.id);
+    try {
+      const res = await apiFetch(`/api/provider/bookings/${request.id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders(user) },
+        body: JSON.stringify({ status: accepted ? "confirmed" : "cancelled" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not update this request.");
+      setRequests((items) => items.filter((item) => item.id !== request.id));
+      if (accepted) {
+        setProjects((items) => [{
+          id: request.id,
+          title: request.title,
+          client: request.client,
+          location: request.location,
+          discipline: request.discipline,
+          image: request.image,
+          progress: 0,
+          due: "To be agreed",
+        }, ...items]);
+        setNotice(`${request.title} added to current projects.`);
+        go("projects");
+      } else {
+        setNotice(`Passed on ${request.title}.`);
+      }
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update this request.");
+    } finally {
+      setSavingRequest("");
     }
   }
 
   function logout() {
-    localStorage.removeItem(USER_STORAGE_KEY);
+    clearCivimeUser();
     window.dispatchEvent(new Event("civime-user-change"));
     navigate("/login", { replace: true });
   }
@@ -260,15 +308,17 @@ export default function EngineerWorkspace() {
             <section className="ew-metrics" aria-label="Workspace overview">
               <article><span className="ew-metric-icon ew-metric-icon--green"><FolderKanban size={19} /></span><div><p>Active projects</p><strong>{projects.length}</strong></div><button type="button" onClick={() => go("projects")} aria-label="View active projects"><ArrowUpRight size={16} /></button></article>
               <article><span className="ew-metric-icon ew-metric-icon--orange"><FileText size={19} /></span><div><p>New requests</p><strong>{requests.length}</strong></div><button type="button" onClick={() => go("requests")} aria-label="View project requests"><ArrowUpRight size={16} /></button></article>
-              <article><span className="ew-metric-icon ew-metric-icon--blue"><MessageCircle size={19} /></span><div><p>Customer messages</p><strong>3</strong></div><button type="button" onClick={() => go("messages")} aria-label="View customer messages"><ArrowUpRight size={16} /></button></article>
+              <article><span className="ew-metric-icon ew-metric-icon--blue"><MessageCircle size={19} /></span><div><p>Customer messages</p><strong>0</strong></div><button type="button" onClick={() => go("messages")} aria-label="View customer messages"><ArrowUpRight size={16} /></button></article>
               <article><span className="ew-metric-icon ew-metric-icon--sand"><UserRound size={19} /></span><div><p>Profile status</p><strong>{user.specialization && user.location ? "Ready" : "Finish"}</strong></div><button type="button" onClick={() => go("profile")} aria-label="Complete profile"><ArrowUpRight size={16} /></button></article>
             </section>
 
             <section className="ew-section">
               <div className="ew-section-bar"><div><p className="ew-eyebrow">OPPORTUNITIES</p><h2>Project requests</h2></div><button type="button" className="ew-text-link" onClick={() => go("requests")}>View all <ArrowRight size={15} /></button></div>
               <div className="ew-request-grid">
-                {requests.slice(0, 2).map((request) => <RequestCard key={request.id} request={request} onAccept={() => respondToRequest(request, true)} onPass={() => respondToRequest(request, false)} />)}
-                {!requests.length && <EmptyState title="You’re up to date" copy="New project requests will appear here." />}
+                {loadingWorkspace && <EmptyState title="Loading requests" copy="Checking for requests sent to your profile." />}
+                {workspaceError && <EmptyState title="Workspace unavailable" copy={workspaceError} />}
+                {!loadingWorkspace && !workspaceError && requests.slice(0, 2).map((request) => <RequestCard key={request.id} request={request} busy={savingRequest === request.id} onAccept={() => void respondToRequest(request, true)} onPass={() => void respondToRequest(request, false)} />)}
+                {!loadingWorkspace && !workspaceError && !requests.length && <EmptyState title="You’re up to date" copy="New project requests will appear here." />}
               </div>
             </section>
 
@@ -281,12 +331,12 @@ export default function EngineerWorkspace() {
           {page === "projects" && <>
             <SectionHeading eyebrow="PROJECT WORKSPACE" title="Current projects" copy="Track progress and keep your active engineering work in one place." action={<button type="button" className="ew-button ew-button--primary" onClick={() => go("requests")}>Find a project <ArrowRight size={16} /></button>} />
             <label className="ew-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search projects or customers" aria-label="Search projects or customers" /></label>
-            <div className="ew-project-list">{visibleProjects.map((project) => <ProjectCard key={project.id} project={project} />)}{!visibleProjects.length && <EmptyState title="No matching projects" copy="Try another project name or customer." />}</div>
+              <div className="ew-project-list">{loadingWorkspace && <EmptyState title="Loading projects" copy="Checking your accepted project requests." />}{workspaceError && <EmptyState title="Workspace unavailable" copy={workspaceError} />}{!loadingWorkspace && !workspaceError && visibleProjects.map((project) => <ProjectCard key={project.id} project={project} />)}{!loadingWorkspace && !workspaceError && !visibleProjects.length && <EmptyState title={query ? "No matching projects" : "No current projects"} copy={query ? "Try another project name or customer." : "Accepted project requests will appear here."} />}</div>
           </>}
 
           {page === "requests" && <>
             <SectionHeading eyebrow="NEW OPPORTUNITIES" title="Project requests" copy="Review project briefs and choose the work that suits your practice." />
-            <div className="ew-request-list">{requests.map((request) => <RequestCard key={request.id} request={request} onAccept={() => respondToRequest(request, true)} onPass={() => respondToRequest(request, false)} />)}{!requests.length && <EmptyState title="No pending requests" copy="You’ve reviewed every project request for now." />}</div>
+              <div className="ew-request-list">{loadingWorkspace && <EmptyState title="Loading requests" copy="Checking for requests sent to your profile." />}{workspaceError && <EmptyState title="Workspace unavailable" copy={workspaceError} />}{!loadingWorkspace && !workspaceError && requests.map((request) => <RequestCard key={request.id} request={request} busy={savingRequest === request.id} onAccept={() => void respondToRequest(request, true)} onPass={() => void respondToRequest(request, false)} />)}{!loadingWorkspace && !workspaceError && !requests.length && <EmptyState title="No pending requests" copy="New project inquiries will appear here." />}</div>
           </>}
 
           {page === "studio" && <DesignStudio active onSave={(design) => setNotice(`${design.title || "Design concept"} saved to your workspace.`)} onConnect={() => go("messages")} />}
@@ -319,14 +369,14 @@ function Messages({ projects, selected, setSelected, message, setMessage, notify
     if (!message.trim()) return;
     setSent((items) => [...items, message.trim()]);
     setMessage("");
-    notify("Message sent to customer.");
+      notify("Preview only: messages are not delivered or saved.");
   }
 
   return <>
     <SectionHeading eyebrow="CUSTOMER COMMUNICATION" title="Contact customers" copy="Keep project conversations and updates together." />
     <section className="ew-messages">
       <aside className="ew-message-list"><h2>Conversations</h2>{clients.map((project) => <button type="button" key={project.id} aria-pressed={selected === project.id} onClick={() => setSelected(project.id)}><span className="ew-message-avatar">{project.client.split(" ").map((part) => part[0]).join("")}</span><span><strong>{project.client}</strong><small>{project.title}</small></span><Clock3 size={14} /></button>)}</aside>
-      {current ? <div className="ew-message-thread"><header><div><p className="ew-eyebrow">PROJECT THREAD</p><h2>{current.client}</h2><p>{current.title}</p></div><span className="ew-status"><span /> Active project</span></header><div className="ew-message-bubbles"><p className="ew-message-bubble">Hello, can you share an update on the next project milestone?</p><p className="ew-message-date">Today</p>{sent.map((text, index) => <p className="ew-message-bubble ew-message-bubble--sent" key={`${text}-${index}`}>{text}</p>)}</div><form onSubmit={send}><input value={message} onChange={(event) => setMessage(event.target.value)} aria-label="Write a message" placeholder="Write a message…" /><button type="submit" aria-label="Send message"><ArrowRight size={18} /></button></form></div> : <EmptyState title="No conversations yet" copy="Accept a project request to start a customer conversation." />}
+      {current ? <div className="ew-message-thread"><header><div><p className="ew-eyebrow">PROJECT THREAD · PREVIEW</p><h2>{current.client}</h2><p>{current.title}</p></div><span className="ew-status"><span /> Active project</span></header><div className="ew-message-bubbles"><p className="ew-message-bubble">Messages are not delivered or saved in this preview.</p>{sent.map((text, index) => <p className="ew-message-bubble ew-message-bubble--sent" key={`${text}-${index}`}>{text}</p>)}</div><form onSubmit={send}><input value={message} onChange={(event) => setMessage(event.target.value)} aria-label="Write a preview message" placeholder="Write a preview message…" /><button type="submit" aria-label="Preview message"><ArrowRight size={18} /></button></form></div> : <EmptyState title="No conversations yet" copy="Accept a project request to see its conversation preview." />}
     </section>
   </>;
 }

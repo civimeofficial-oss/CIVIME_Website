@@ -1,5 +1,6 @@
 import { Icon, Photo, type IconName } from "../components/Artwork";
 import { shell } from "../styles/classes";
+import { SectionHeader } from "../components/Headings";
 
 const steps = [
   {
@@ -26,14 +27,13 @@ export function Process() {
       className={`${shell} relative isolate mt-10 grid overflow-hidden rounded-[18px] bg-forest text-white sm:mt-16 lg:grid-cols-[minmax(210px,.95fr)_2fr_.72fr]`}
     >
       <div className="px-6 pt-6 lg:self-center lg:px-8 lg:py-6">
-        <p className="text-sm font-bold tracking-[.06em] text-[#ecd6bc] uppercase">Simple &amp; Easy</p>
-        <h2
-          id="process-title"
-          className="mt-1 font-editorial text-[clamp(1.85rem,3.3vw,3rem)] leading-[1.02] tracking-tight"
-        >
-          A Simpler Way to Build.
-        </h2>
-        <span aria-hidden="true" className="mt-3 block h-px w-12 bg-bronze" />
+        <SectionHeader
+          eyebrow="Simple & Easy"
+          title="A Simpler Way to Build."
+          titleId="process-title"
+          tone="light"
+          titleClassName="text-[clamp(1.85rem,3.3vw,3rem)] leading-[1.02]"
+        />
       </div>
       <ol className="grid gap-4 px-6 py-6 min-[560px]:grid-cols-3 lg:px-0">
         {steps.map(({ icon, title, body }, i) => (

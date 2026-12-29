@@ -7,10 +7,9 @@ import {
   orangeButton,
   outlineButton,
   muted,
-  sectionTitle,
   glassPanel,
 } from "../styles/classes";
-import { Eyebrow, Intro } from "../components/Headings";
+import { Intro, SectionHeader } from "../components/Headings";
 
 export function About() {
   const values = [
@@ -54,8 +53,7 @@ export function About() {
           />
         </div>
         <div className="relative z-10 rounded-[22px] border border-white/85 bg-linen/95 p-5 shadow-paper backdrop-blur-sm sm:p-8 md:col-start-1 md:row-start-1">
-          <Eyebrow>Why CIVIME was created</Eyebrow>
-          <h2 className={sectionTitle}>Good work starts with finding the right people.</h2>
+          <SectionHeader eyebrow="Why CIVIME was created" title="Good work starts with finding the right people." />
           <p className={`mt-4 leading-relaxed ${muted}`}>
             Clients often start with scattered referrals and an incomplete brief. Independent
             professionals often hear about work without enough detail to judge fit. CIVIME was created to
@@ -71,12 +69,7 @@ export function About() {
       <section className="bg-forest text-white">
         <div className={`${shell} grid py-10 sm:py-13 lg:grid-cols-[.8fr_2fr] lg:gap-10`}>
           <div>
-            <p className="mb-3 text-sm font-bold tracking-widest text-[#ecd6bc] uppercase">
-              From brief to conversation
-            </p>
-            <h2 className="font-editorial text-3xl leading-tight sm:text-4xl">
-              How the connection works
-            </h2>
+            <SectionHeader eyebrow="From brief to conversation" title="How the connection works" tone="light" titleClassName="text-[clamp(2rem,3.5vw,3rem)]" />
           </div>
           <ol className="mt-7 grid gap-5 md:grid-cols-3 lg:mt-0">
             {(
@@ -114,8 +107,7 @@ export function About() {
         className={`${shell} grid gap-4 py-9 sm:gap-5 sm:py-13 md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]`}
       >
         <div className={`${glassPanel} flex flex-col p-5 sm:p-7 lg:p-9`}>
-          <Eyebrow>Who it serves</Eyebrow>
-          <h2 className={sectionTitle}>Two sides of the same project</h2>
+          <SectionHeader eyebrow="Who it serves" title="Two sides of the same project" />
           <div className="mt-5 grid flex-1 gap-3 lg:grid-cols-2">
             <div className="rounded-xl border border-rule bg-[#eee4d5] p-4">
               <h3 className="font-editorial text-xl text-forest">For clients</h3>
@@ -134,7 +126,7 @@ export function About() {
           </div>
         </div>
         <div className="rounded-[22px] border border-forest bg-forest bg-[linear-gradient(145deg,#b9956c28,transparent_65%)] p-5 text-ivory shadow-paper sm:p-7 lg:p-9 [&>p:first-child]:text-[#ecd6bc]">
-          <Eyebrow>Mission & vision</Eyebrow>
+          <SectionHeader eyebrow="Our purpose" title="Mission & vision" tone="light" titleClassName="text-[clamp(1.85rem,3vw,2.5rem)]" />
           <div>
             <h3 className="font-editorial text-2xl text-white">Our mission</h3>
             <p className="mt-2 text-sm leading-relaxed">
@@ -151,7 +143,7 @@ export function About() {
           </div>
         </div>
         <div className="mt-4 border-t border-rule pt-5 md:col-span-2">
-          <Eyebrow>Platform values</Eyebrow>
+          <SectionHeader eyebrow="Our principles" title="Platform values" />
           <div className="grid gap-3 sm:gap-4 md:grid-cols-3">
             {values.map(([title, body], i) => (
               <div
@@ -171,9 +163,7 @@ export function About() {
       >
         <Blueprint className="pointer-events-none absolute right-0 bottom-0 -z-10 hidden w-[46%] text-bronze/40 md:block" />
         <div className="rounded-[16px] border border-white/20 bg-forest/90 p-5 backdrop-blur-sm sm:p-7 md:max-w-[70%] lg:max-w-[60%]">
-          <h2 className="font-editorial text-[clamp(1.8rem,3.7vw,3.5rem)] leading-[1.05] tracking-tight text-white">
-            See what a better brief looks like.
-          </h2>
+          <SectionHeader eyebrow="Start here" title="See what a better brief looks like." tone="light" titleClassName="text-[clamp(1.8rem,3.7vw,3.5rem)] leading-[1.05]" />
           <p className="mt-3">Browse examples or preview how to join as a client or professional.</p>
           <div className="mt-5 flex flex-wrap gap-3">
             <Link className={orangeButton} to="/projects">

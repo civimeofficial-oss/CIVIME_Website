@@ -11,7 +11,9 @@ const urlFromEnv =
 const pool = urlFromEnv
   ? new Pool({
       connectionString: urlFromEnv,
-      ssl: { rejectUnauthorized: false },
+      // Use the provider's trusted certificate chain. A local override is available
+      // for providers that require it, but deployments should keep verification on.
+      ssl: { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' },
       family: 4,
     })
   : new Pool({

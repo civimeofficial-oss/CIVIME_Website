@@ -3,6 +3,7 @@ import { MotionConfig } from "framer-motion";
 import { createBrowserRouter, RouterProvider } from "react-router";
 import { Layout } from "./components/Layout";
 import { applyCatalogData } from "./data/catalog";
+import { API_BASE_URL, apiFetch } from "./config/api";
 
 const Home = lazy(() => import("./pages/Home").then((module) => ({ default: module.Home })));
 const Directory = lazy(() => import("./pages/Directory").then((module) => ({ default: module.Directory })));
@@ -14,8 +15,6 @@ const Register = lazy(() => import("./pages/Accounts").then((module) => ({ defau
 const NotFound = lazy(() => import("./pages/NotFound").then((module) => ({ default: module.NotFound })));
 const CustomerDashboard = lazy(() => import("./pages/CustomerDashboard"));
 const EngineerDashboard = lazy(() => import("./pages/EngineerDashboard"));
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
 
 const router = createBrowserRouter([
   // Public website (uses your normal Layout with header/footer)
@@ -69,13 +68,17 @@ const router = createBrowserRouter([
 ]);
 
 export default function App() {
-  const [ready, setReady] = useState(false);
+  const [, setCatalogVersion] = useState(0);
 
   useEffect(() => {
+    if (!API_BASE_URL) {
+      console.error("VITE_API_URL is missing. The website is showing its bundled catalog until the API is configured.");
+      return;
+    }
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 5000);
 
-    fetch(`${API_BASE_URL}/api/catalog`, { signal: controller.signal })
+    apiFetch("/api/catalog", { signal: controller.signal })
       .then((res) => {
         if (!res.ok) throw new Error("Backend not reachable");
         return res.json();
@@ -88,7 +91,7 @@ export default function App() {
       })
       .finally(() => {
         window.clearTimeout(timeout);
-        setReady(true);
+        setCatalogVersion((version) => version + 1);
       });
 
     return () => {
@@ -96,14 +99,6 @@ export default function App() {
       controller.abort();
     };
   }, []);
-
-  if (!ready) {
-    return (
-      <div style={{ padding: "2rem", textAlign: "center" }}>
-        Loading CIVIME...
-      </div>
-    );
-  }
 
   return (
     <MotionConfig reducedMotion="user">

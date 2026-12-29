@@ -6,19 +6,26 @@ export function SectionHeader({
   eyebrow,
   title,
   extra,
+  titleId,
+  align = "left",
+  titleClassName = "",
+  tone = "default",
 }: {
   eyebrow: string;
   title: string;
   extra?: ReactNode;
+  titleId?: string;
+  align?: "left" | "center";
+  titleClassName?: string;
+  tone?: "default" | "light";
 }) {
+  const titleTone = tone === "light" ? "text-white" : "text-forest";
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div>
-        <p className="mb-2 flex items-center gap-2.5 text-sm font-bold tracking-[.085em] text-copper uppercase">
-          <span aria-hidden="true" className="h-px w-5 bg-bronze" />
-          {eyebrow}
-        </p>
-        <h2 className="font-editorial text-[clamp(1.85rem,3.2vw,3.2rem)] leading-[1.04] tracking-tight text-forest">
+    <div className={`mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 ${align === "center" ? "text-center" : ""}`}>
+      <div className={align === "center" ? "mx-auto" : ""}>
+        {eyebrow && <Eyebrow align={align} tone={tone}>{eyebrow}</Eyebrow>}
+
+        <h2 id={titleId} className={`font-editorial text-[clamp(1.85rem,3.2vw,3.2rem)] leading-[1.04] tracking-tight ${titleTone} ${titleClassName}`}>
           {title}
         </h2>
       </div>
@@ -27,11 +34,20 @@ export function SectionHeader({
   );
 }
 
-export function Eyebrow({ children }: { children: ReactNode }) {
+export function Eyebrow({
+  children,
+  align = "left",
+  tone = "default",
+}: {
+  children: ReactNode;
+  align?: "left" | "center";
+  tone?: "default" | "light";
+}) {
+  const eyebrowTone = tone === "light" ? "text-white" : "text-forest";
   return (
-    <p className="mb-3 flex items-center gap-2 text-sm font-extrabold tracking-[.12em] text-[#913b11] uppercase">
-      <span aria-hidden="true" className="h-0.5 w-6 bg-[#f47716]" />
+    <p className={`mb-4 flex flex-col gap-3 text-[clamp(1rem,1.5vw,1.4rem)] leading-tight font-bold tracking-[.12em] ${eyebrowTone} uppercase ${align === "center" ? "items-center" : "items-start"}`}>
       {children}
+      <span aria-hidden="true" className="h-1 w-[72px] rounded-full bg-ember" />
     </p>
   );
 }
@@ -40,7 +56,7 @@ export function Heading({ tag, title, children }: { tag: string; title: string; 
   return (
     <>
       <Eyebrow>{tag}</Eyebrow>
-      <h1 className="max-w-[17ch] font-editorial text-[clamp(2.65rem,5.5vw,5.25rem)] leading-[.98] tracking-[-.035em] text-forest">
+      <h1 className="max-w-[17ch] font-editorial text-[clamp(2.4rem,4.6vw,4.25rem)] leading-none tracking-[-.035em] text-forest">
         {title}
       </h1>
       <div className={`mt-5 max-w-[57ch] text-base leading-relaxed ${muted}`}>{children}</div>

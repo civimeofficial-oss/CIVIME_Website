@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-The API listens on port 5000 by default. Set `PORT` to change it. Set `VITE_API_URL` in the frontend environment if the API is hosted somewhere other than `http://localhost:5000`.
+The API listens on port 5000 by default. Set `PORT` to change it. Set `CORS_ORIGIN` to the exact frontend origin (or a comma-separated list for multiple frontends). Set `VITE_API_URL` in the frontend environment to the backend origin for production deployments.
 
 The Express backend connects directly to Supabase Postgres using the `pg` driver. Keep `SUPABASE_DB_URL` and `AUTH_SECRET` in the backend `.env`; never put the database URI or a service role key in a `VITE_*` variable or frontend source. The older `DATABASE_URL` variable is still accepted for existing deployments.
 
@@ -26,5 +26,8 @@ In the Supabase dashboard, open **SQL Editor** and apply the SQL files in this o
 `sql/003_test.sql` contains read-only queries. `sql/004_update_to_web.sql` is an older service catalog update and is not required for the current CIVIME catalog setup.
 
 For an existing CIVIME database, apply `sql/006_user_profile_fields.sql` and then `sql/007_customer_workspace.sql` if they have not already been applied. Also make sure `sql/005_civime_catalog_tables.sql` has been applied before `007`, since the booking migration references its catalog tables.
+The legacy seed file no longer creates demo accounts with placeholder password hashes. If an older database already has test users whose `password_hash` is the literal `demo_hash`, review and remove or reset those accounts manually.
 
-The API signs seven-day bearer tokens with `AUTH_SECRET`. Keep the same secret across backend restarts in deployed environments. If it is missing, the backend generates an in-memory development secret and existing tokens stop working after restart.
+The API signs seven-day bearer tokens with `AUTH_SECRET`. Production startup fails when it is missing. Keep a strong, stable secret across backend restarts. Development can use an in-memory fallback.
+
+Database TLS certificate verification is enabled by default for URL-based connections. Set `DB_SSL_REJECT_UNAUTHORIZED=false` only for a database provider whose certificate chain cannot be verified, and avoid that override in production.

@@ -20,14 +20,13 @@
 }
 
 .copy__title .accent {
-  font-family: var(--font);
-  font-size: 0.85em;
-  font-weight: 800;
-  letter-spacing: -0.06em;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
 }
 
 .accent {
-  color: #8e401b;
+  color: inherit;
   background: none;
   -webkit-text-fill-color: currentColor;
 }

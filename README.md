@@ -1,94 +1,22 @@
-# CIVIME Home
+# CIVIME
 
-A web application built using modern web technologies.
+CIVIME is a React and TypeScript website with an Express and PostgreSQL API.
 
-## Getting Started
+## Run locally
 
-Follow these instructions to download and run the project on your local machine.
+1. Install frontend dependencies with `npm --prefix civime-home ci`.
+2. Install backend dependencies with `npm --prefix civime-backend ci`.
+3. Copy `civime-backend/.env.example` to `civime-backend/.env` and set local database credentials, `AUTH_SECRET`, and `CORS_ORIGIN`.
+4. Apply the SQL migrations listed in `civime-backend/README.md` to your database.
+5. Start the API with `npm run dev:backend` and the frontend with `npm run dev:home`.
 
-### 1. Download or Clone the Repository
+The Vite development server uses `http://localhost:5000` as its API by default. Set `VITE_API_URL` in the frontend environment before a production build.
 
-You can either download the project as a ZIP file from GitHub or clone it using Git.
+## Useful commands
 
-**Clone using Git:**
+- `npm run dev:home` starts Vite.
+- `npm run build:home` builds the frontend.
+- `npm run dev:backend` starts the API with nodemon.
+- `npm run start:backend` starts the API in production mode.
 
-```bash
-git clone YOUR_GITHUB_REPOSITORY_URL
-```
-
-### 2. Navigate to the Project Folder
-
-```bash
-cd civime-home
-```
-
-### 3. Install Dependencies
-
-Install all required project dependencies:
-
-```bash
-npm install
-```
-
-### 4. Run the Development Server
-
-Start the local development server:
-
-```bash
-npm run dev
-```
-
-### 5. Open in Browser
-
-Once the server starts, open the local URL displayed in your terminal.
-
-Usually:
-
-```text
-http://localhost:5173/
-```
-
-## Technologies Used
-
-- JavaScript
-- Node.js
-- npm
-- Modern frontend development tools
-
-## Project Structure
-
-```text
-civime-home/
-├── public/
-├── src/
-├── package.json
-├── package-lock.json
-└── README.md
-```
-
-*Note: The project structure may vary depending on the actual repository.*
-
-## Requirements
-
-Make sure you have installed:
-
-- [Node.js](https://nodejs.org/)
-- npm (included with Node.js)
-- [Git](https://git-scm.com/) (if cloning the repository)
-
-## Available Commands
-
-| Command | Description |
-|---|---|
-| `npm install` | Install dependencies |
-| `npm run dev` | Start development server |
-| `npm run build` | Build project for production |
-| `npm run preview` | Preview production build |
-
-## Contributing
-
-Contributions, suggestions, and improvements are welcome.
-
-## License
-
-Specify the appropriate project license here.
+See [civime-home/README.md](civime-home/README.md) for frontend details and [civime-backend/README.md](civime-backend/README.md) for API and database setup.

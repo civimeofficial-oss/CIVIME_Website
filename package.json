@@ -1,5 +1,13 @@
 {
+  "name": "civime",
+  "private": true,
+  "scripts": {
+    "dev:home": "npm --prefix civime-home run dev",
+    "build:home": "npm --prefix civime-home run build",
+    "dev:backend": "npm --prefix civime-backend run dev",
+    "start:backend": "npm --prefix civime-backend start"
+  },
   "dependencies": {
-    "psql": "^0.0.1"
+    "@vercel/analytics": "^2.0.1"
   }
 }

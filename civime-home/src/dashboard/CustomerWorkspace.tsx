@@ -9,9 +9,8 @@ import type { Project, Status } from './ProjectWorkspace'
 import Communications, { SupportPage } from './Communications'
 import Community from './Community'
 import { AccountProfile } from './AccountProfile'
-import { accountInitials, accountName, authHeaders, readCivimeUser, USER_STORAGE_KEY, type CivimeUser } from '../auth/session'
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000'
+import { accountInitials, accountName, authHeaders, readCivimeUser, saveCivimeUser, clearCivimeUser, type CivimeUser } from '../auth/session'
+import { apiFetch } from '../config/api'
 
 function getLoggedInUser(): CivimeUser | null {
   try {
@@ -97,6 +96,7 @@ const seed = {
 }
 
 type Dashboard = typeof seed
+type BookingRequest = { id: string; title?: string; category?: string; status: string; created_at: string }
 type Panel = { kind: 'settings' | 'quick' | 'project' | 'notifications' | 'engineer-profile'; index?: number; id?: string }
 type Section = 'Identity' | 'Hero' | 'Navigation' | 'Sections' | 'Theme'
 type CopyKey = { [K in keyof Dashboard]: Dashboard[K] extends string ? K : never }[keyof Dashboard]
@@ -108,14 +108,10 @@ const outputImage = (url: string) => url.trim()
 function initialDashboardData(): Dashboard {
   let name = seed.name
   let hasAccount = false
-  try {
-    const saved = JSON.parse(localStorage.getItem('civime_user') ?? 'null')
-    hasAccount = Boolean(saved?.id)
-    const savedName = typeof saved?.full_name === 'string' ? saved.full_name : saved?.name
-    if (typeof savedName === 'string' && savedName.trim()) name = savedName.trim()
-  } catch {
-    // Use the sample name when saved account data is unavailable.
-  }
+  const saved = readCivimeUser()
+  hasAccount = Boolean(saved?.id)
+  const savedName = typeof saved?.full_name === 'string' ? saved.full_name : saved?.name
+  if (typeof savedName === 'string' && savedName.trim()) name = savedName.trim()
   const firstName = name.trim().split(/\s+/)[0] || 'Customer'
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'C'
   return { ...seed, name, initials, greeting: `Hello ${firstName}! `, projects: hasAccount ? [] : seed.projects }
@@ -133,16 +129,43 @@ function Field({ label, value, onChange, type = 'text', multiline = false }: { l
 }
 
 function ImageField({ label, value, onChange }: { label: string; value: string; onChange: (s: string) => void }) {
+  const [error, setError] = useState('')
+  async function upload(file?: File) {
+    setError('')
+    if (!file) return
+    if (!file.type.startsWith('image/')) { setError('Choose an image file.'); return }
+    if (file.size > 12 * 1024 * 1024) { setError('Choose an image smaller than 12 MB.'); return }
+    try {
+      const bitmap = await createImageBitmap(file)
+      const scale = Math.min(1, 1400 / Math.max(bitmap.width, bitmap.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+      const context = canvas.getContext('2d')
+      if (!context) throw new Error('Image processing is unavailable in this browser.')
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+      bitmap.close()
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', 0.76))
+      if (!blob) throw new Error('Could not process that image.')
+      if (blob.size > 1024 * 1024) throw new Error('That image is still too large after compression. Try a smaller image.')
+      onChange(await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result))
+        reader.onerror = () => reject(new Error('Could not read that image.'))
+        reader.readAsDataURL(blob)
+      }))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not process that image.')
+    }
+  }
   return <div className="grid min-w-0 gap-2">
     <Field label={label} value={value.startsWith('data:') ? '' : value} onChange={(url) => onChange(outputImage(url))} type="text" />
     <div className="flex items-center gap-3">
       {value && <Photo src={value} className="size-12 rounded-md" />}
-      <label className="flex min-h-11 min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">Upload image<input aria-label={`Upload ${label.toLowerCase()}`} type="file" accept="image/*" className="w-full max-w-56 text-sm file:min-h-11 file:mr-2 file:rounded-md file:bg-[#e5e9df] file:px-2" onChange={e => {
-        const file = e.target.files?.[0]
-        if (file) { const reader = new FileReader(); reader.onload = () => onChange(String(reader.result)); reader.readAsDataURL(file) }
-      }} /></label>
+      <label className="flex min-h-11 min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">Upload image<input aria-label={`Upload ${label.toLowerCase()}`} type="file" accept="image/*" className="w-full max-w-56 text-sm file:min-h-11 file:mr-2 file:rounded-md file:bg-[#e5e9df] file:px-2" onChange={e => { void upload(e.target.files?.[0]); e.target.value = '' }} /></label>
       {value && <button type="button" className="min-h-11 shrink-0 px-1 text-sm underline" onClick={() => onChange('')}>Clear</button>}
     </div>
+    {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
   </div>
 }
 
@@ -187,6 +210,7 @@ export default function CustomerWorkspace() {
   const [menu, setMenu] = useState(false)
   const [unread, setUnread] = useState(true)
   const [project, setProject] = useState<Project>(blankProject)
+  const [bookingRequests, setBookingRequests] = useState<BookingRequest[]>([])
   const [projectFocus, setProjectFocus] = useState('')
   const [notice, setNotice] = useState('')
   const [recipient, setRecipient] = useState<{ person: Engineer; projectId?: string } | null>(null)
@@ -203,7 +227,14 @@ export default function CustomerWorkspace() {
     if (!user?.id) return
     let cancelled = false
 
-    fetch(`${API_BASE_URL}/api/customer/${user.id}/projects`, { headers: authHeaders(user) })
+    let request: Promise<Response>
+    try {
+      request = apiFetch(`/api/customer/${user.id}/projects`, { headers: authHeaders(user) })
+    } catch (err) {
+      console.error('Customer project API is unavailable:', err)
+      return
+    }
+    request
       .then(async (res) => {
         if (!res.ok) throw new Error((await res.json()).error || 'Could not load projects')
         return res.json()
@@ -218,6 +249,23 @@ export default function CustomerWorkspace() {
     return () => {
       cancelled = true
     }
+  }, [])
+
+  useEffect(() => {
+    const user = getLoggedInUser()
+    if (!user?.id) return
+    let cancelled = false
+    apiFetch(`/api/customer/${user.id}/dashboard`, { headers: authHeaders(user) })
+      .then(async (res) => {
+        const payload = await res.json()
+        if (!res.ok) throw new Error(payload.error || 'Could not load inquiries')
+        return payload
+      })
+      .then((payload: { bookings?: BookingRequest[] }) => {
+        if (!cancelled) setBookingRequests(Array.isArray(payload.bookings) ? payload.bookings : [])
+      })
+      .catch((err) => console.error('Failed to load customer inquiries:', err))
+    return () => { cancelled = true }
   }, [])
 
   useEffect(() => {
@@ -260,7 +308,7 @@ export default function CustomerWorkspace() {
   function announce(message: string) { setNotice(message); clearTimeout(closeTimer.current); closeTimer.current = setTimeout(() => setNotice(''), 3200) }
   function contactEngineer(person: Engineer, projectId?: string) { setRecipient({ person, projectId }); goToPage('messages') }
   async function saveAccount(next: CivimeUser) {
-    const res = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+    const res = await apiFetch('/api/auth/profile', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', ...authHeaders(next) },
       body: JSON.stringify(next),
@@ -276,7 +324,7 @@ export default function CustomerWorkspace() {
       initials: accountInitials(saved),
       greeting: `Hello ${name.trim().split(/\s+/)[0] || 'Customer'}! `,
     }))
-    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(saved))
+    saveCivimeUser(saved)
     window.dispatchEvent(new Event('civime-user-change'))
   }
   function action(i: number) {
@@ -290,14 +338,14 @@ export default function CustomerWorkspace() {
 
   async function saveDesign(design: Pick<Project, 'title' | 'image' | 'brief' | 'type'>) {
     const user = getLoggedInUser()
-    const newDesign: Project = { ...blankProject(), ...design, id: String(Date.now()), status: 'draft' }
+    const newDesign: Project = { ...blankProject(), ...design, id: crypto.randomUUID(), status: 'draft' }
     setData(current => ({ ...current, projects: [newDesign, ...current.projects] }))
     setProjectFocus(newDesign.id)
     announce('Design saved to My Projects')
 
     if (user?.id) {
       try {
-        const res = await fetch(`${API_BASE_URL}/api/customer/projects`, {
+        const res = await apiFetch('/api/customer/projects', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
           body: JSON.stringify(newDesign),
@@ -316,7 +364,7 @@ export default function CustomerWorkspace() {
     e.preventDefault()
     if (!project.title.trim()) return
     const user = getLoggedInUser()
-    const clean = { ...project, title: project.title.trim(), id: project.id || String(Date.now()) }
+    const clean = { ...project, title: project.title.trim(), id: project.id || crypto.randomUUID() }
     const previousProjects = data.projects
 
     set('projects', project.id ? data.projects.map(item => item.id === clean.id ? clean : item) : [clean, ...data.projects])
@@ -327,14 +375,14 @@ export default function CustomerWorkspace() {
     if (user?.id) {
       try {
         if (project.id) {
-          const res = await fetch(`${API_BASE_URL}/api/customer/projects/${clean.id}`, {
+          const res = await apiFetch(`/api/customer/projects/${clean.id}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
             body: JSON.stringify(clean),
           })
           if (!res.ok) throw new Error((await res.json()).error || 'Could not update project')
         } else {
-          const res = await fetch(`${API_BASE_URL}/api/customer/projects`, {
+          const res = await apiFetch('/api/customer/projects', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
             body: JSON.stringify(clean),
@@ -413,7 +461,7 @@ export default function CustomerWorkspace() {
             {menu && <div id="profile-menu" className="absolute top-full right-0 z-40 grid w-52 rounded-xl border border-line bg-paper p-2 shadow-xl" onKeyDown={e => { if (e.key === 'Escape') { setMenu(false); e.currentTarget.parentElement?.querySelector('button')?.focus() } }}>
               <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold hover:bg-white" onClick={() => goToPage('profile')}>My Profile</button>
               <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold hover:bg-white" onClick={() => routerNavigate('/')}>Main Website</button>
-              <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold text-[#992f12] hover:bg-white" onClick={() => { localStorage.removeItem(USER_STORAGE_KEY); window.dispatchEvent(new Event('civime-user-change')); routerNavigate('/login', { replace: true }) }}>Log out</button>
+              <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold text-[#992f12] hover:bg-white" onClick={() => { clearCivimeUser(); window.dispatchEvent(new Event('civime-user-change')); routerNavigate('/login', { replace: true }) }}>Log out</button>
             </div>}
           </div>
         </div>
@@ -445,6 +493,19 @@ export default function CustomerWorkspace() {
         </div>
         {editChip('Hero', () => settings('Hero'))}
       </section>
+
+      {bookingRequests.length > 0 && <section aria-labelledby="inquiries-heading" className="mx-auto max-w-[1720px] px-4 pt-4 sm:px-[2.8%]">
+        <div className="rounded-xl border border-line bg-paper p-4 shadow-[0_4px_10px_#372b1813] sm:p-5">
+          <h2 id="inquiries-heading" className="font-display text-xl font-bold text-forest">Provider inquiries</h2>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            {bookingRequests.map((request) => <li key={request.id} className="rounded-lg border border-line/80 bg-white/70 p-3">
+              <strong className="block text-sm">{request.title || 'Project inquiry'}</strong>
+              <span className="mt-1 block text-xs text-[#514d43]">{request.category || 'Provider inquiry'}</span>
+              <span className="mt-2 inline-flex rounded-full bg-[#e7ede2] px-2.5 py-1 text-xs font-bold capitalize text-forest">{request.status}</span>
+            </li>)}
+          </ul>
+        </div>
+      </section>}
 
       <div className="mx-auto max-w-[1720px] px-4 pt-[17px] pb-10 sm:px-[2.8%]">
         <section aria-labelledby="quick-heading">
@@ -540,7 +601,7 @@ export default function CustomerWorkspace() {
               if (result !== 'delete') { setResult('delete'); return }
               try {
                 const user = getLoggedInUser()
-                const res = await fetch(`${API_BASE_URL}/api/customer/projects/${project.id}`, {
+                const res = await apiFetch(`/api/customer/projects/${project.id}`, {
                   method: 'DELETE',
                   headers: authHeaders(user),
                 })

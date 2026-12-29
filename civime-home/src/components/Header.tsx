@@ -3,7 +3,7 @@ import { NavLink, Link, useNavigate } from "react-router";
 import { ArrowRight, ChevronDown, LogOut, Menu, Search, UserRound, X } from "lucide-react";
 import { Logo } from "./Logo";
 import { CatalogSearch } from "./CatalogSearch";
-import { accountInitials, accountName, dashboardPath, readCivimeUser, USER_STORAGE_KEY, type CivimeUser } from "../auth/session";
+import { accountInitials, accountName, clearCivimeUser, dashboardPath, readCivimeUser, type CivimeUser } from "../auth/session";
 
 const links = [
   ["Home", "/"],
@@ -44,7 +44,7 @@ export function Header({ home }: { home: boolean }) {
   const signedIn = Boolean(user && (user.full_name || user.name));
 
   function logout() {
-    localStorage.removeItem(USER_STORAGE_KEY);
+    clearCivimeUser();
     window.dispatchEvent(new Event("civime-user-change"));
     setUser(null);
     setProfileOpen(false);

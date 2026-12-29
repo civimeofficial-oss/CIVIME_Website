@@ -169,15 +169,31 @@ export function FeaturedProjects() {
     if (savedOnly && favorites.includes(id)) savedFilter.current?.focus()
     toggle(id)
   }
-  return <section id="projects" aria-label="Featured Projects" className={`${shell} -mt-8 border-t border-rule pt-15 sm:-mt-12 sm:pt-21`}>
-    <SectionHeader eyebrow="Featured Projects · Illustrative listings" title="Projects That Inspire" extra={
-      <div className="flex flex-wrap items-center gap-2">
-        <button ref={savedFilter} type="button" aria-pressed={savedOnly} aria-controls="featured-project-list" onClick={() => setSavedOnly(!savedOnly)} className={`${button} border border-[#dec5b3] bg-[#fffbf6] text-[#913b11] hover:bg-[#fff0e2] aria-pressed:border-[#a63b0d] aria-pressed:bg-[#ffe6d2]`}>
-          <Icon name="heart" size={16} />Saved ({favorites.length})
-        </button>
-        <Link to="/projects" className={primaryButton}>View All Projects <Icon name="arrow" size={16} /></Link>
-      </div>
-    } />
+  return <section id="projects" aria-labelledby="featured-projects-title" className={`${shell} -mt-8 border-t border-rule pt-15 sm:-mt-12 sm:pt-21`}>
+          <SectionHeader
+            eyebrow="Featured Projects · Illustrative Listings"
+            title="Projects That Inspire"
+            titleId="featured-projects-title"
+            extra={
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  ref={savedFilter}
+                  type="button"
+                  aria-pressed={savedOnly}
+                  aria-controls="featured-project-list"
+                  onClick={() => setSavedOnly(!savedOnly)}
+                  className={`${button} border border-[#dec5b3] bg-[#fffbf6] text-[#913b11] hover:bg-[#fff0e2] aria-pressed:border-[#a63b0d] aria-pressed:bg-[#ffe6d2]`}
+                >
+                  <Icon name="heart" size={16} />
+                  Saved ({favorites.length})
+                </button>
+
+                <Link to="/projects" className={primaryButton}>
+                  View All Projects <Icon name="arrow" size={16} />
+                </Link>
+              </div>
+            }
+          />
     <p className="mb-4 text-sm leading-relaxed text-[#53483e]">These sample briefs are not active customer listings.</p>
     <p className="sr-only" role="status">{favorites.length} {favorites.length === 1 ? 'project' : 'projects'} saved while on Home.</p>
     {displayProjects.length > 0

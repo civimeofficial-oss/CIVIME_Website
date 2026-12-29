@@ -4,8 +4,8 @@ import { engineers } from "../data/catalog";
 import { Blueprint, Icon } from "../components/Artwork";
 import { shell, muted, sectionTitle, glassPanel, studioBackdrop } from "../styles/classes";
 import { Heading } from "../components/Headings";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { apiFetch } from "../config/api";
+import { authHeaders, readCivimeUser } from "../auth/session";
 
 const faqs = [
   [
@@ -72,10 +72,12 @@ export function Contact() {
   const [params] = useSearchParams();
   const [heroImageFailed, setHeroImageFailed] = useState(false);
   const inquiry = engineers.find((e) => e.id === params.get("engineer"));
+  const savedUser = readCivimeUser();
+  const isLiveProvider = Boolean(inquiry && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(inquiry.id));
 
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
+  const [name, setName] = useState(savedUser?.full_name ?? savedUser?.name ?? "");
+  const [email, setEmail] = useState(savedUser?.email ?? "");
+  const [phone, setPhone] = useState(savedUser?.phone ?? "");
   const [subject, setSubject] = useState(inquiry ? "Engineer inquiry" : "General question");
   const [message, setMessage] = useState(
     inquiry ? `Hello, I would like to inquire about ${inquiry.name} (${inquiry.role}).` : ""
@@ -97,14 +99,17 @@ export function Contact() {
       .join("\n");
 
     try {
-      const res = await fetch(`${API_URL}/api/contact`, {
+      const user = readCivimeUser();
+      const canSendProviderRequest = Boolean(
+        inquiry && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(inquiry.id) &&
+        user?.role === "customer" && user.token,
+      );
+      const res = await apiFetch(canSendProviderRequest ? "/api/bookings" : "/api/contact", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name,
-          email,
-          message: combinedMessage,
-        }),
+        headers: { "Content-Type": "application/json", ...(canSendProviderRequest ? authHeaders(user) : {}) },
+        body: JSON.stringify(canSendProviderRequest
+          ? { engineer_id: inquiry?.id, title: subject || `Inquiry for ${inquiry?.name}`, category: inquiry?.role, notes: combinedMessage }
+          : { name, email, message: combinedMessage }),
       });
 
       const data = await res.json();
@@ -113,7 +118,9 @@ export function Contact() {
       }
 
       setStatus("success");
-      setFeedback("Your message has been sent and saved successfully.");
+      setFeedback(canSendProviderRequest
+        ? `Your project inquiry was sent to ${inquiry?.name}.`
+        : "Your message was saved for CIVIME support. For a reply, use the official email or phone number below.");
       setName("");
       setEmail("");
       setPhone("");
@@ -173,7 +180,11 @@ export function Contact() {
           <h2 className={sectionTitle}>{inquiry ? "Send a profile inquiry" : "Write an inquiry"}</h2>
           <p className={`mt-2 mb-5 border-b border-rule pb-4 text-sm leading-relaxed ${muted}`}>
             {inquiry
-              ? `You’re sending an inquiry example for ${inquiry.name}. This message will be saved to the CIVIME database.`
+              ? isLiveProvider && savedUser?.role === "customer" && savedUser.token
+                ? `Your inquiry will be routed to ${inquiry.name}'s provider workspace.`
+                : isLiveProvider
+                  ? `Sign in with a customer account to route this inquiry to ${inquiry.name}. Without a customer session, this form saves a note for CIVIME support.`
+                  : `This is an illustrative profile for ${inquiry.name}. Your note will be saved for CIVIME support.`
               : "Fill in your details below. Your message will be saved to the CIVIME PostgreSQL database."}
           </p>
 
@@ -323,11 +334,6 @@ export function Contact() {
         icon: "instagram",
         name: "Instagram",
         href: "https://www.instagram.com/civime.official",
-      },
-      {
-        icon: "youtube",
-        name: "YouTube",
-        href: "YOUR_YOUTUBE_URL",
       },
     ].map(({ icon, name, href }) => (
       <a

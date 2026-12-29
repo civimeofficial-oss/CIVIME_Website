@@ -14,13 +14,28 @@ export type CivimeUser = {
 export const USER_STORAGE_KEY = "civime_user";
 
 export function readCivimeUser(): CivimeUser | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(USER_STORAGE_KEY) ?? "null");
-    if (!value || typeof value !== "object") return null;
-    return value as CivimeUser;
-  } catch {
-    return null;
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      const value: unknown = JSON.parse(storage.getItem(USER_STORAGE_KEY) ?? "null");
+      if (value && typeof value === "object" && !Array.isArray(value)) return value as CivimeUser;
+    } catch {
+      // Ignore malformed or unavailable browser storage and check the other store.
+    }
   }
+  return null;
+}
+
+export function saveCivimeUser(user: CivimeUser, remember?: boolean): void {
+  const persist = remember ?? localStorage.getItem(USER_STORAGE_KEY) !== null;
+  const target = persist ? localStorage : sessionStorage;
+  const other = persist ? sessionStorage : localStorage;
+  target.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  other.removeItem(USER_STORAGE_KEY);
+}
+
+export function clearCivimeUser(): void {
+  localStorage.removeItem(USER_STORAGE_KEY);
+  sessionStorage.removeItem(USER_STORAGE_KEY);
 }
 
 export function isEngineer(user: CivimeUser | null): boolean {

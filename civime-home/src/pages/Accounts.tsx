@@ -4,9 +4,8 @@ import { specialties } from "../data/catalog";
 import { Icon, Photo } from "../components/Artwork";
 import { shell, surface, muted } from "../styles/classes";
 import { Eyebrow } from "../components/Headings";
-import { dashboardPath, USER_STORAGE_KEY } from "../auth/session";
-
-const API_URL = import.meta.env.VITE_API_URL || "http://localhost:5000";
+import { dashboardPath, saveCivimeUser } from "../auth/session";
+import { apiFetch } from "../config/api";
 
 function AccountLayout({
   tag,
@@ -66,6 +65,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
   const [status, setStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [feedback, setFeedback] = useState("");
   const [loggedUser, setLoggedUser] = useState<{ full_name: string; role: string } | null>(null);
+  const [remember, setRemember] = useState(false);
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
@@ -73,7 +73,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
     setFeedback("");
     setLoggedUser(null);
     try {
-      const res = await fetch(`${API_URL}/api/auth/login`, {
+      const res = await apiFetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
@@ -84,10 +84,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
         throw new Error(data.error || "Invalid email or password");
       }
 
-      localStorage.setItem(
-        USER_STORAGE_KEY,
-        JSON.stringify({ ...data, name: data.full_name }),
-      );
+      saveCivimeUser({ ...data, name: data.full_name }, remember);
       window.dispatchEvent(new Event("civime-user-change"));
       setLoggedUser(data);
       setStatus("success");
@@ -97,7 +94,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
       setStatus("error");
       setFeedback(
         err instanceof TypeError
-          ? "Could not reach the CIVIME backend at localhost:5000. Start the backend and try again."
+          ? "Could not reach the CIVIME API. Check your connection and try again."
           : err instanceof Error
             ? err.message
             : "Login failed",
@@ -202,7 +199,7 @@ export function Login({ reset = false }: { reset?: boolean }) {
 
             <div className="flex flex-wrap items-center justify-between gap-x-2 text-sm">
               <label className="flex min-h-11 cursor-pointer items-center gap-2">
-                <input className="size-4 accent-[#172c46]" type="checkbox" />
+                <input className="size-4 accent-[#172c46]" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
                 Remember me
               </label>
               <Link className={inlineLink} to="/login/reset">
@@ -296,7 +293,7 @@ export function Register() {
     const dbRole = engineer ? "provider" : "customer";
 
     try {
-      const res = await fetch(`${API_URL}/api/auth/register`, {
+      const res = await apiFetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

@@ -1,3 +1,5 @@
+import { apiFetch } from "../config/api";
+
 export const categories = ["Residential", "Commercial", "Interior", "Renovation", "Infrastructure"];
 export const specialties = [
   "Civil Engineer",
@@ -213,30 +215,28 @@ export type CatalogResponse = {
 };
 
 export function applyCatalogData(data: CatalogResponse) {
-  if (data.categories?.length) {
+  if (Array.isArray(data.categories)) {
     categories.splice(0, categories.length, ...data.categories);
   }
-  if (data.specialties?.length) {
+  if (Array.isArray(data.specialties)) {
     specialties.splice(0, specialties.length, ...data.specialties);
   }
-  if (data.budgets?.length) {
+  if (Array.isArray(data.budgets)) {
     budgets.splice(0, budgets.length, ...data.budgets);
   }
-  if (data.cities?.length) {
+  if (Array.isArray(data.cities)) {
     cities.splice(0, cities.length, ...data.cities);
   }
-  if (data.projects?.length) {
+  if (Array.isArray(data.projects)) {
     projects.splice(0, projects.length, ...data.projects);
   }
-  if (data.engineers?.length) {
+  if (Array.isArray(data.engineers)) {
     engineers.splice(0, engineers.length, ...data.engineers);
   }
 }
 
-const API_BASE_URL = (import.meta.env.VITE_API_URL || "http://localhost:5000").replace(/\/$/, "");
-
 export async function fetchCatalog(): Promise<CatalogResponse> {
-  const res = await fetch(`${API_BASE_URL}/api/catalog`);
+  const res = await apiFetch("/api/catalog");
   if (!res.ok) {
     throw new Error("Failed to fetch catalog");
   }

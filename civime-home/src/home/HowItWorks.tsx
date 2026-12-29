@@ -2,6 +2,8 @@ import { Link } from "react-router";
 
 import { Blueprint, Icon, Photo, type IconName } from "../components/Artwork";
 import { shell } from "../styles/classes";
+import { SectionHeader } from "../components/Headings";
+
 
 const features = [
   {
@@ -148,18 +150,12 @@ export function HowItWorks() {
         aria-hidden="true"
         className="pointer-events-none absolute -top-7 bottom-0 left-1/2 -z-10 w-screen -translate-x-1/2 bg-[radial-gradient(ellipse_at_16%_38%,#fffaf2a6,transparent_62%),linear-gradient(180deg,transparent,#efe5d6_44%,#f1e9dc_79%,#f5f2eb)]"
       />
-      <div className="mb-5 sm:mb-7">
-        <p className="mb-2 flex items-center gap-2.5 text-sm font-extrabold tracking-[.11em] text-[#a63b0d] uppercase">
-          <span aria-hidden="true" className="h-0.5 w-6 bg-[#f47716]" />
-          How CIVIME Works
-        </p>
-        <h2
-          id="how-title"
-          className="max-w-[26ch] font-editorial text-[clamp(2rem,4.3vw,3.8rem)] leading-[1.02] tracking-tight text-forest"
-        >
-          Everything Your Project Needs, in One Place.
-        </h2>
-      </div>
+      <SectionHeader
+        eyebrow="How CIVIME Works"
+        title="Everything Your Project Needs, in One Place."
+        titleId="how-title"
+        titleClassName="max-w-[26ch]"
+      />
       <div className="grid gap-3 sm:gap-4 md:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] md:auto-rows-fr">
         {features.map((feature, index) => (
           <WorkFeature key={feature.link} feature={feature} index={index} />

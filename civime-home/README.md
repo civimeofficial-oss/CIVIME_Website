@@ -6,6 +6,8 @@ This React 18 and TypeScript app extends the CIVIME homepage with the marketplac
 
 Use Node.js 22.12 or later and npm. Open a terminal in the folder containing this README and package.json.
 
+Copy `.env.example` to `.env.local` for local development. Set `VITE_API_URL` to your backend origin when it differs from the local default.
+
 ```sh
 npm ci
 npm run dev
@@ -42,7 +44,7 @@ Shared colors and fonts live in `src/App.css`. The hero and header use plain CSS
 
 ### Backend-backed features
 
-Contact messages, account registration and login use the Express/PostgreSQL backend. Customer projects and account profile edits are saved to PostgreSQL. Engineer registrations create a provider account and a directory profile. Set `VITE_API_URL` to the backend origin when it is not running at `http://localhost:5000`.
+Contact messages, account registration and login use the Express/PostgreSQL backend. Customer projects and account profile edits are saved to PostgreSQL. Engineer registrations create a provider account and a directory profile. Provider inquiries, request decisions, and the provider workspace use the backend. Local development defaults to `http://localhost:5000`; set `VITE_API_URL` to the deployed backend origin before building the production frontend.
 
 Password resets are currently handled by CIVIME support. The reset page opens a prefilled support email and does not claim to have sent a reset request.
 

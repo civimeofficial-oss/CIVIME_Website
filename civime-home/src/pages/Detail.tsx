@@ -6,6 +6,8 @@ import { Heading } from "../components/Headings";
 import { ProfileImage, locationName } from "../components/DirectoryCards";
 import { NotFound } from "./NotFound";
 
+const isDirectoryProvider = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+
 export function Detail({ people = false }: { people?: boolean }) {
   const { id } = useParams();
   const project = people ? undefined : projects.find((project) => project.id === id);
@@ -23,7 +25,7 @@ export function Detail({ people = false }: { people?: boolean }) {
       </Link>
       <Heading
         tag={
-          project ? `${project.category} / Illustrative project` : `${engineer?.role} / Sample profile`
+          project ? `${project.category} / Illustrative project` : `${engineer!.role} / ${isDirectoryProvider(engineer!.id) ? "CIVIME provider" : "Illustrative sample"}`
         }
         title={project?.title ?? engineer!.name}
       >
@@ -82,8 +84,8 @@ export function Detail({ people = false }: { people?: boolean }) {
                 ]
               : [
                   ["Specialization", engineer!.role],
-                  ["Qualifications", "Not provided for this sample"],
-                  ["Availability", "Not available for hire"],
+                  ["Profile details", isDirectoryProvider(engineer!.id) ? "Provider supplied profile information" : "Not provided for this sample"],
+                  ["Availability", isDirectoryProvider(engineer!.id) ? "Contact this provider to discuss availability" : "Not available for hire"],
                 ]
             ).map(([name, value]) => (
               <div key={name} className="border-b border-[#e9dbcf] pb-3">
@@ -103,9 +105,9 @@ export function Detail({ people = false }: { people?: boolean }) {
           </ul>
           <Link
             className={`${primaryButton} mt-3`}
-            to={engineer ? `/contact?engineer=${engineer.id}` : "/engineers"}
+          to={engineer ? `/contact?engineer=${engineer.id}` : "/engineers"}
           >
-            {engineer ? "Preview an Inquiry" : "Find Relevant Expertise"} <Icon name="arrow" size={16} />
+            {engineer ? (isDirectoryProvider(engineer.id) ? "Send an Inquiry" : "Contact CIVIME about this sample") : "Find Relevant Expertise"} <Icon name="arrow" size={16} />
           </Link>
         </aside>
       </div>
