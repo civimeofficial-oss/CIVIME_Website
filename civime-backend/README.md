@@ -9,7 +9,7 @@ npm ci
 npm run dev
 ```
 
-The API listens on port 5000 by default. Set `PORT` to change it. Set `CORS_ORIGIN` to the exact frontend origin (or a comma-separated list for multiple frontends). Set `VITE_API_URL` in the frontend environment to the backend origin for production deployments.
+The API listens on port 5000 by default. Set `PORT` to change it. The API allows localhost and the CIVIME production domains by default; add deployment preview origins to the comma-separated `CORS_ORIGIN` setting. Set `VITE_API_URL` in the frontend environment to the backend origin for production deployments.
 
 The Express backend connects directly to Supabase Postgres using the `pg` driver. Keep `SUPABASE_DB_URL` and `AUTH_SECRET` in the backend `.env`; never put the database URI or a service role key in a `VITE_*` variable or frontend source. The older `DATABASE_URL` variable is still accepted for existing deployments.
 
