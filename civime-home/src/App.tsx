@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { createBrowserRouter, RouterProvider } from "react-router";
+import { Analytics } from "@vercel/analytics/react";
 import { Layout } from "./components/Layout";
 import { applyCatalogData } from "./data/catalog";
 import { API_BASE_URL, apiFetch } from "./config/api";
@@ -111,6 +112,7 @@ export default function App() {
       >
         <RouterProvider router={router} />
       </Suspense>
+      <Analytics />
     </MotionConfig>
   );
 }
