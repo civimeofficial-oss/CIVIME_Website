@@ -8,12 +8,17 @@ const urlFromEnv =
     ? process.env.DB_HOST
     : null);
 
+const supabaseCa = process.env.SUPABASE_CA_CERT?.replace(/\\n/g, '\n');
+const ssl = {
+  rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
+  ...(supabaseCa ? { ca: supabaseCa } : {}),
+};
+
 const pool = urlFromEnv
   ? new Pool({
       connectionString: urlFromEnv,
-      // Use the provider's trusted certificate chain. A local override is available
-      // for providers that require it, but deployments should keep verification on.
-      ssl: { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' },
+      // Supabase's CA can be provided explicitly when it is not in Node's default trust store.
+      ssl,
       family: 4,
     })
   : new Pool({

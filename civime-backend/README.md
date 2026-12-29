@@ -30,4 +30,4 @@ The legacy seed file no longer creates demo accounts with placeholder password h
 
 The API signs seven-day bearer tokens with `AUTH_SECRET`. Production startup fails when it is missing. Keep a strong, stable secret across backend restarts. Development can use an in-memory fallback.
 
-Database TLS certificate verification is enabled by default for URL-based connections. Set `DB_SSL_REJECT_UNAUTHORIZED=false` only for a database provider whose certificate chain cannot be verified, and avoid that override in production.
+Database TLS certificate verification is enabled by default. If Node reports `self-signed certificate in certificate chain` for Supabase, download the server root certificate from **Database Settings → SSL Configuration** and set it as `SUPABASE_CA_CERT` on the backend service. Keep `DB_SSL_REJECT_UNAUTHORIZED=true`; use the CA certificate so the connection remains verified. Do not add SSL query parameters such as `sslmode` or `sslrootcert` to `SUPABASE_DB_URL`, because this service passes TLS options directly to `pg`.
