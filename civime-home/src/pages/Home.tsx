@@ -6,7 +6,6 @@ import { OurEngineers } from "../home/OurEngineers";
 import { Process } from "../home/Process";
 import { AboutCivime } from "../home/AboutCivime";
 import { Benefits } from "../home/Benefits";
-import { Testimonials } from "../home/Testimonials";
 import { JoinCivime } from "../home/JoinCivime";
 import { ContactPreview } from "../home/ContactPreview";
 
@@ -22,7 +21,6 @@ export function Home() {
         <Process />
         <AboutCivime />
         <Benefits />
-        <Testimonials />
         <JoinCivime />
         <ContactPreview />
       </div>

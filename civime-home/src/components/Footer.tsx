@@ -58,9 +58,9 @@ export function Footer() {
             </div>
           ))}
         </div>
-        <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-[#718298] pt-4 text-sm">
-          <p>© {new Date().getFullYear()} CIVIME</p>
-          <p>Prototype · No live listings, accounts or messaging</p>
+        <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-[#718298] pt-4 text-xs">
+          <p>Copyright © {new Date().getFullYear()} CIVIME</p>
+          
         </div>
       </div>
     </footer>

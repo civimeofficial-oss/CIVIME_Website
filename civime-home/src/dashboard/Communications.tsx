@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { engineers } from './EngineerDirectory'
 import type { Engineer } from './EngineerDirectory'
 import { statusOf } from './ProjectWorkspace'
 import type { Project } from './ProjectWorkspace'
@@ -39,17 +38,6 @@ const at = (daysAgo: number, hour: number, minute: number) => {
   date.setHours(hour, minute, 0, 0)
   return Math.min(date.getTime(), Date.now())
 }
-const single = (text: string, days: number): Message[] => [{ text, date: at(days, 11, 20) }]
-const seed: Thread[] = [
-  { id: 'arun', projectId: 'villa', messages: [
-    { text: 'Hello Namya, I have finalized the structural drafting review for the Modern Villa. The cantilever beam calculations have been updated to match the soil report specs.', date: at(0, 10, 38), attachment: { name: 'Structural_Draft_v3.pdf', url: '/civime/dashboard/structural-draft.pdf', size: 'Sample PDF' } },
-    { text: 'Thanks Arun! That looks great. Did you also incorporate the terrace load adjustments we discussed on Tuesday?', date: at(0, 10, 40), outgoing: true },
-    { text: 'Yes, absolutely. Page 4 of the drafting PDF includes the reinforced slab detailing for the terrace garden and pergola installation.', date: at(0, 10, 42) },
-  ] },
-  { id: 'priya', projectId: 'office', unread: true, messages: single('Can we review the facade glass specifications tomorrow?', 1) },
-  { id: 'rajesh', projectId: 'eco', messages: single('The soil test report is complete and verified.', 4) },
-  { id: 'neha', label: 'Site Assessment', messages: single('Happy to schedule a preliminary site visit.', 8) },
-]
 const filters = ['All Chats', 'Unread', 'Archived'] as const
 const timeLabel = (date: number) => new Date(date).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase()
 const dayLabel = (date: number) => new Date(date).toDateString() === new Date().toDateString() ? 'Today' : new Date(date).toDateString() === new Date(at(1, 12, 0)).toDateString() ? 'Yesterday' : new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
@@ -57,16 +45,16 @@ const lastOf = (thread: Thread) => thread.messages[thread.messages.length - 1]
 
 function Portrait({ person }: { person: Engineer }) {
   const [failed, setFailed] = useState('')
-  return failed === person.id || ['vikram', 'ananya'].includes(person.id)
+  return !person.image || failed === person.id
     ? <span aria-hidden="true" className="grid size-11 shrink-0 place-items-center rounded-full bg-[#e3e9de] text-xs font-bold text-forest">{person.name.split(' ').map(part => part[0]).join('')}</span>
-    : <img src={`/civime/dashboard/${person.id}.webp`} alt="" onError={() => setFailed(person.id)} className="size-11 shrink-0 rounded-full object-cover object-[center_26%]" />
+    : <img src={person.image} alt="" onError={() => setFailed(person.id)} className="size-11 shrink-0 rounded-full object-cover object-[center_26%]" />
 }
 
-export default function Communications({ active, projects, recipient, onProfile, onProject }: {
-  active: boolean; projects: Project[]; recipient: { person: Engineer; projectId?: string } | null; onProfile: (person: Engineer) => void; onProject: (id: string) => void
+export default function Communications({ active, projects, engineers, recipient, onProfile, onProject }: {
+  active: boolean; projects: Project[]; engineers: Engineer[]; recipient: { person: Engineer; projectId?: string } | null; onProfile: (person: Engineer) => void; onProject: (id: string) => void
 }) {
-  const [threads, setThreads] = useState(seed)
-  const [selected, setSelected] = useState('arun')
+  const [threads, setThreads] = useState<Thread[]>([])
+  const [selected, setSelected] = useState('')
   const [filter, setFilter] = useState<typeof filters[number]>('All Chats')
   const [search, setSearch] = useState('')
   const [drafts, setDrafts] = useState<Record<string, { text: string; file?: File }>>({})
@@ -82,11 +70,12 @@ export default function Communications({ active, projects, recipient, onProfile,
   const openedFiles = useRef(new Set<string>())
   const unread = threads.filter(thread => thread.unread && !thread.archived).length
   const projectFor = (thread: Thread) => projects.find(project => project.id === thread.projectId)
-  const personFor = (thread: Thread) => engineers.find(person => person.id === thread.id)!
+  const personFor = (thread: Thread) => engineers.find(person => person.id === thread.id)
   const query = search.trim().toLowerCase()
   const visible = threads.filter(thread => {
     if (filter === 'Archived' ? !thread.archived : thread.archived || (filter === 'Unread' && !thread.unread)) return false
-    return `${personFor(thread).name} ${projectFor(thread)?.title ?? thread.label ?? ''} ${personFor(thread).category.join(' ')}`.toLowerCase().includes(query)
+    const person = personFor(thread)
+    return Boolean(person && `${person.name} ${projectFor(thread)?.title ?? thread.label ?? ''} ${person.skills.join(' ')}`.toLowerCase().includes(query))
   })
   const thread = visible.find(item => item.id === selected) ??
     (filter === 'Unread' && !query ? threads.find(item => item.id === selected && !item.archived) : undefined) ??
@@ -173,24 +162,25 @@ export default function Communications({ active, projects, recipient, onProfile,
         <ul className="max-h-[310px] overflow-y-auto md:max-h-[530px]">
           {visible.map(item => {
             const engineer = personFor(item), latest = lastOf(item), day = latest && dayLabel(latest.date)
+            if (!engineer) return null
             return <li key={item.id} className="border-t border-[#e1daca]">
               <button type="button" aria-pressed={thread?.id === item.id} onClick={() => selectThread(item.id)} className={`flex min-h-[98px] w-full items-start gap-2.5 border-l-[3px] py-3 pr-3 pl-3 text-left outline-offset-[-3px]! ${thread?.id === item.id ? 'border-forest bg-[#ebeee4]' : 'border-transparent hover:bg-[#f0eee5]'}`}>
                 <Portrait person={engineer} /><span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center justify-between gap-x-1"><span className="inline-flex items-center gap-1.5 text-sm font-bold">{engineer.name}{item.unread && <span className="size-2 shrink-0 rounded-full bg-rust"><span className="sr-only">Unread</span></span>}</span>{latest && <time className="text-xs text-[#59564d]" dateTime={new Date(latest.date).toISOString()}>{day === 'Today' ? timeLabel(latest.date) : day}</time>}</span>
-                  <span className="mt-1 flex flex-wrap gap-1 text-xs"><span className="rounded-full bg-[#f4e1d4] px-2 py-0.5 text-[#75351c]">{engineer.id === 'neha' ? 'Consultant' : engineer.category[0]}</span>{(projectFor(item) || item.label) && <span className="max-w-full truncate rounded-full bg-[#e0e7da] px-2 py-0.5 text-ink">{projectFor(item)?.title ?? item.label}</span>}</span>
+                  <span className="mt-1 flex flex-wrap gap-1 text-xs"><span className="rounded-full bg-[#f4e1d4] px-2 py-0.5 text-[#75351c]">{engineer.role}</span>{(projectFor(item) || item.label) && <span className="max-w-full truncate rounded-full bg-[#e0e7da] px-2 py-0.5 text-ink">{projectFor(item)?.title ?? item.label}</span>}</span>
                   <span className="mt-2 line-clamp-2 text-sm leading-snug text-[#3e4038]">{latest?.text || latest?.attachment?.name || 'No messages yet.'}</span>
                 </span>
               </button>
             </li>
           })}
-          {!visible.length && <li className="border-t border-line p-4 text-sm text-[#514e43]">{query ? 'No conversations match your search.' : filter === 'Unread' ? 'No unread conversations.' : 'No archived conversations.'}</li>}
+          {!visible.length && <li className="border-t border-line p-4 text-sm text-[#514e43]">{query ? 'No conversations match your search.' : filter === 'Unread' ? 'No unread conversations.' : filter === 'Archived' ? 'No archived conversations.' : 'No conversations yet. Messaging becomes available after it is connected to the CIVIME service.'}</li>}
         </ul>
       </section>
 
       <section aria-label="Conversation" className={`${surface} flex min-h-[475px] min-w-0 flex-col md:min-h-[548px]`}>
         {thread && person ? <>
           <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e1daca] px-4 py-3">
-            <div className="flex min-w-0 items-center gap-2.5"><Portrait person={person} /><div className="min-w-0"><h2 ref={conversationHeading} tabIndex={-1} className="text-lg leading-tight font-bold">{person.name}</h2><p className="mt-0.5 text-sm text-[#514e43]">{person.role} · Pune · {person.years} yrs exp</p></div></div>
+            <div className="flex min-w-0 items-center gap-2.5"><Portrait person={person} /><div className="min-w-0"><h2 ref={conversationHeading} tabIndex={-1} className="text-lg leading-tight font-bold">{person.name}</h2><p className="mt-0.5 text-sm text-[#514e43]">{person.role} · {person.location}</p></div></div>
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {related && <button type="button" className={`${outline} max-w-full rounded-full bg-[#e8ece1] text-left`} onClick={() => onProject(related.id)}><Icon name="folder" size={15} /><span className="min-w-0 break-words">{related.title}{statusOf(related) === 'progress' ? ' (Active Project)' : ''}</span><Icon name="arrow" size={15} /></button>}
               <button type="button" className={outline} onClick={() => onProfile(person)}>View Profile <Icon name="arrow" size={15} /></button>
@@ -198,9 +188,9 @@ export default function Communications({ active, projects, recipient, onProfile,
               <button type="button" aria-label="Conversation information" aria-expanded={details === 'info'} aria-controls="conversation-information" className={`${outline} size-11 px-0`} onClick={() => setDetails(details === 'info' ? null : 'info')}><Icon name="info" /></button>
             </div>
           </header>
-          <div id="call-information" hidden={details !== 'phone'} className="border-b border-line px-4 py-3 text-sm">Calling is unavailable for sample profiles. Use the conversation below to preview a message.</div>
+          <div id="call-information" hidden={details !== 'phone'} className="border-b border-line px-4 py-3 text-sm">Calling is not available in CIVIME messaging yet.</div>
           <div id="conversation-information" hidden={details !== 'info'} className="border-b border-line px-4 py-2 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2"><p>Sample conversation · Changes reset on refresh.</p><button type="button" className={outline} onClick={() => {
+            <div className="flex flex-wrap items-center justify-between gap-2"><p>Message preview only · Messages are not delivered or saved.</p><button type="button" className={outline} onClick={() => {
               setThreads(items => items.map(item => item.id === thread.id ? { ...item, archived: !item.archived, unread: false } : item))
               setSelected('')
               setDetails(null)

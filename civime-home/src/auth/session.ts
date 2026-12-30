@@ -9,6 +9,9 @@ export type CivimeUser = {
   location?: string;
   specialization?: string;
   qualifications?: string;
+  profile_photo?: string | null;
+  is_verified?: boolean;
+  profile_complete?: boolean;
 };
 
 export const USER_STORAGE_KEY = "civime_user";
@@ -47,6 +50,7 @@ export function authHeaders(user: CivimeUser | null = readCivimeUser()): Record<
 }
 
 export function dashboardPath(user: CivimeUser | null): string {
+  if (user?.role === "admin") return "/admin/engineers";
   return isEngineer(user) ? "/engineer/dashboard" : "/customer/dashboard";
 }
 

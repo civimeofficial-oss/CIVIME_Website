@@ -20,7 +20,7 @@
 }
 
 .copy__title .accent {
-  color: inherit;
+  color: var(--color-ember);
   font: inherit;
   letter-spacing: inherit;
 }

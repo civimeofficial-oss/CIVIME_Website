@@ -104,7 +104,9 @@ export function Header({ home }: { home: boolean }) {
                   aria-label={`Account menu for ${accountName(user)}`}
                   onClick={() => setProfileOpen((value) => !value)}
                 >
-                  <span className="header__avatar">{accountInitials(user)}</span>
+                  <span className="header__avatar">
+                    {user?.profile_photo ? <img src={user.profile_photo} alt="" className="h-full w-full rounded-full object-cover" /> : accountInitials(user)}
+                  </span>
                   <span className="header__account-name">{accountName(user)}</span>
                   <ChevronDown size={15} />
                 </button>

@@ -1,4 +1,5 @@
 const { Pool } = require('pg');
+const fs = require('fs');
 require('dotenv').config();
 
 const urlFromEnv =
@@ -8,7 +9,9 @@ const urlFromEnv =
     ? process.env.DB_HOST
     : null);
 
-const supabaseCa = process.env.SUPABASE_CA_CERT?.replace(/\\n/g, '\n');
+const certPath = process.env.SUPABASE_CA_CERT_PATH?.trim();
+const supabaseCa = process.env.SUPABASE_CA_CERT?.replace(/\\n/g, '\n') ||
+  (certPath ? fs.readFileSync(certPath, 'utf8') : undefined);
 const ssl = {
   rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false',
   ...(supabaseCa ? { ca: supabaseCa } : {}),

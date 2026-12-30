@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { engineers } from './EngineerDirectory'
 import type { Engineer } from './EngineerDirectory'
 
 export const projectTypes = ['Residential', 'Commercial', 'Renovation', 'Industrial / Other'] as const
-export const statusLabels = { progress: 'In Progress', complete: 'Completed', awaiting: 'Awaiting Action', draft: 'Draft' } as const
+export const statusLabels = { progress: 'In Progress', complete: 'Completed', awaiting: 'Awaiting Action', declined: 'Engineer Declined', draft: 'Draft' } as const
 export type Status = keyof typeof statusLabels
 export type Project = {
   id: string; title: string; image: string; created: string; end: string; progress: number
-  type?: typeof projectTypes[number]; status?: Status; engineerId?: string; brief?: string; conceptDate?: string; plan?: string
+  type?: typeof projectTypes[number]; location?: string; status?: Status; engineerId?: string; acceptedAt?: string; brief?: string; conceptDate?: string; plan?: string
 }
-export const statusOf = (project: Project): Status => project.progress === 100 ? 'complete' : project.status === 'awaiting' || project.status === 'draft' ? project.status : 'progress'
-const statusColors: Record<Status, string> = { progress: 'bg-[#d6efdc] text-[#21513d]', complete: 'bg-[#dfebf8] text-[#234c6d]', awaiting: 'bg-[#f9e8c0] text-[#744609]', draft: 'bg-[#eae5d9] text-[#51473c]' }
+export const statusOf = (project: Project): Status => project.progress === 100 ? 'complete' : project.status && project.status in statusLabels ? project.status : 'progress'
+const statusColors: Record<Status, string> = { progress: 'bg-[#d6efdc] text-[#21513d]', complete: 'bg-[#dfebf8] text-[#234c6d]', awaiting: 'bg-[#f9e8c0] text-[#744609]', declined: 'bg-[#f4ddd7] text-[#873918]', draft: 'bg-[#eae5d9] text-[#51473c]' }
 const dateLabel = (date: string) => date ? new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${date}T12:00:00`)) : 'Not set'
 const panel = 'rounded-[9px] border border-[#ded4c1] bg-[#fbf8ef]/80 shadow-[0_1px_3px_#36200b14]'
 const solid = 'inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-forest px-3 text-center text-sm font-bold text-white hover:bg-ink'
@@ -28,7 +27,9 @@ function Picture({ src, className }: { src: string; className: string }) {
 
 function Avatar({ person, large = false }: { person: Engineer; large?: boolean }) {
   const size = large ? 'size-8' : 'size-5'
-  return ['vikram', 'ananya'].includes(person.id) ? <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-[#e0e4d6] text-xs text-forest ${size}`}>{person.name[0]}</span> : <Picture src={`/civime/dashboard/${person.id}.webp`} className={`shrink-0 rounded-full object-[center_24%] ${size}`} />
+  return person.image
+    ? <img src={person.image} alt="" className={`shrink-0 rounded-full object-cover ${size}`} />
+    : <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-[#e0e4d6] text-xs font-bold text-forest ${size}`}>{person.name.split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()}</span>
 }
 
 const milestones = ['Concept Approved', 'Structural Drafting', 'Municipal Permits', 'Site Execution Planning']
@@ -39,11 +40,11 @@ function Timeline({ project }: { project: Project }) {
     <h3 className="mb-1.5 text-sm font-bold">Project Progress Timeline</h3>
     <ol>{milestones.map((name, i) => {
       const done = status === 'complete' || (status !== 'draft' && i < current)
-      const active = i === current && status !== 'draft' && status !== 'complete'
+  const active = i === current && ['awaiting', 'progress'].includes(status)
       return <li key={name} className="relative flex min-h-6 items-center gap-2 text-sm not-last:before:absolute not-last:before:top-4 not-last:before:left-[6px] not-last:before:h-[calc(100%-5px)] not-last:before:w-px not-last:before:bg-[#bdc8ba]">
         <span className={`relative grid size-[13px] shrink-0 place-items-center rounded-full border-2 ${done ? 'border-[#2c835d] bg-[#2c835d] text-white' : active ? 'border-forest bg-forest' : 'border-[#cfc5b3] bg-[#fbf8ef]'}`}>{done && <Icon name="check" size={9} />}</span>
         <span className={active ? 'font-bold' : ''}>{name}</span>
-        <span className={`ml-auto text-right ${active ? 'font-bold text-forest' : 'text-[#514d43]'}`}>{done ? (i === 0 && project.conceptDate ? dateLabel(project.conceptDate) : status === 'complete' ? 'Completed' : '') : active ? (status === 'awaiting' ? 'Awaiting Action' : 'In Progress') : i === 2 && status === 'progress' ? 'Pending Review' : ''}</span>
+        <span className={`ml-auto text-right ${active ? 'font-bold text-forest' : 'text-[#514d43]'}`}>{done ? (i === 0 && project.conceptDate ? dateLabel(project.conceptDate) : status === 'complete' ? 'Completed' : '') : active ? (status === 'awaiting' ? 'Awaiting Action' : 'In Progress') : status === 'declined' && i === 0 ? 'Engineer Declined' : i === 2 && status === 'progress' ? 'Pending Review' : ''}</span>
       </li>
     })}</ol>
   </section>
@@ -65,8 +66,9 @@ function Files({ project }: { project: Project }) {
   </section>
 }
 
-function Details({ project, onContact, onEdit }: { project: Project; onContact: (person: Engineer, projectId: string) => void; onEdit: (id: string) => void }) {
+function Details({ project, engineers, onContact, onEdit }: { project: Project; engineers: Engineer[]; onContact: (person: Engineer, projectId: string) => void; onEdit: (id: string) => void }) {
   const person = engineers.find(p => p.id === project.engineerId)
+  const canEdit = !project.acceptedAt && ['draft', 'awaiting', 'declined'].includes(statusOf(project))
   return <>
     <p className="text-sm text-[#514d43]">Selected Project: <strong className="text-[#151c1b]">{project.title}</strong></p>
     <Picture src={project.image} className="mt-2 h-[118px] w-full rounded-lg object-[center_50%]" />
@@ -80,7 +82,7 @@ function Details({ project, onContact, onEdit }: { project: Project; onContact: 
       {person ? <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2"><Avatar person={person} large /><span className="text-sm leading-tight"><strong className="block">{person.name}</strong><span className="block text-[#595448]">{person.role}</span></span></div>
         <button type="button" onClick={() => onContact(person, project.id)} className={solid}>Message Engineer <Icon name="arrow" size={15} /></button>
-      </div> : <button type="button" onClick={() => onEdit(project.id)} className="min-h-11 text-sm font-bold text-forest hover:underline">Assign an engineer</button>}
+      </div> : canEdit ? <button type="button" onClick={() => onEdit(project.id)} className="min-h-11 text-sm font-bold text-forest hover:underline">Assign an engineer</button> : <p className="mt-1 text-sm text-[#595448]">Engineer details are unavailable.</p>}
     </section>
   </>
 }
@@ -94,16 +96,16 @@ const stats = [
 ] as const
 const tabs = [['all', 'All Projects'], ['progress', 'In Progress'], ['complete', 'Completed'], ['draft', 'Drafts']] as const
 
-export default function ProjectWorkspace({ active, projects, focusId, onCreate, onEdit, onContact }: { active: boolean; projects: Project[]; focusId: string; onCreate: () => void; onEdit: (id: string) => void; onContact: (person: Engineer, projectId: string) => void }) {
+export default function ProjectWorkspace({ active, projects, engineers, focusId, onCreate, onEdit, onContact }: { active: boolean; projects: Project[]; engineers: Engineer[]; focusId: string; onCreate: () => void; onEdit: (id: string) => void; onContact: (person: Engineer, projectId: string) => void }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState('recent')
-  const [selectedId, setSelectedId] = useState('villa')
+  const [selectedId, setSelectedId] = useState('')
   const details = useRef<HTMLElement>(null)
   useEffect(() => {
     if (focusId) { setSelectedId(focusId); setFilter('all'); setQuery('') }
   }, [active, focusId])
-  const counts = { all: projects.length, progress: 0, complete: 0, awaiting: 0, draft: 0 }
+  const counts = { all: projects.length, progress: 0, complete: 0, awaiting: 0, declined: 0, draft: 0 }
   projects.forEach(project => counts[statusOf(project)]++)
   const matches = projects.filter(project => (filter === 'all' || statusOf(project) === filter) && `${project.title} ${project.type ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => sort === 'name' ? a.title.localeCompare(b.title) : sort === 'progress' ? b.progress - a.progress : b.created.localeCompare(a.created))
   const selected = matches.find(project => project.id === selectedId) ?? matches[0]
@@ -156,14 +158,14 @@ export default function ProjectWorkspace({ active, projects, focusId, onCreate, 
                     <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm"><span className="text-[#514d43]">Assigned:</span>{person && <Avatar person={person} />}{person?.name ?? 'Unassigned'}</p>
                   </div>
                 </button>
-                <button type="button" onClick={() => onEdit(project.id)} aria-label={`Edit ${project.title}`} title="Edit project" className="absolute top-2 right-2 grid size-11 place-items-center rounded-md bg-paper/95 hover:bg-[#eae3d5] sm:bg-transparent"><Icon name="more" size={16} /></button>
+                {!project.acceptedAt && ['draft', 'awaiting', 'declined'].includes(status) && <button type="button" onClick={() => onEdit(project.id)} aria-label={`Edit ${project.title}`} title="Edit project details or engineer assignment" className="absolute top-2 right-2 grid size-11 place-items-center rounded-md bg-paper/95 hover:bg-[#eae3d5] sm:bg-transparent"><Icon name="more" size={16} /></button>}
               </article>
             })}
             {!matches.length && <div className={`${panel} p-4 text-sm`}><p>{projects.length ? 'No projects match your search or filter.' : 'There are no projects yet.'}</p><button type="button" onClick={projects.length ? () => {setQuery(''); setFilter('all')} : onCreate} className="min-h-11 font-bold text-forest hover:underline">{projects.length ? 'Clear search and filters' : 'Create a project'}</button></div>}
           </section>
         </div>
         <aside id="workspace-project-details" ref={details} tabIndex={-1} aria-label="Selected project details" className={`${panel} min-w-0 p-4 shadow-[0_5px_12px_#36200b16]`}>
-          {selected ? <Details project={selected} onContact={onContact} onEdit={onEdit} /> : <p className="text-sm text-[#514d43]">Project details will appear here when a matching project is selected.</p>}
+          {selected ? <Details project={selected} engineers={engineers} onContact={onContact} onEdit={onEdit} /> : <p className="text-sm text-[#514d43]">Project details will appear here when a matching project is selected.</p>}
         </aside>
       </div>
     </div>

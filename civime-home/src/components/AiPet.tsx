@@ -15,7 +15,7 @@ export function AiPet() {
             <button type="button" onClick={() => setOpen(false)} aria-label="Close AI helper" className="rounded-full p-1 hover:bg-white/10"><X size={18} /></button>
           </header>
           <div className="p-4 text-sm leading-relaxed">
-            Browse illustrative project briefs, compare professional profiles, or create an account to save your own project details.
+            Browse completed projects, find CIVIME verified engineers, or create an account to manage your own project requests.
           </div>
           <footer className="border-t border-[#ded6c9] p-3">
             <a href="/projects" className="block rounded-xl bg-[#203b30] px-4 py-2.5 text-center text-sm font-semibold text-white">

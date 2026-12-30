@@ -17,8 +17,8 @@ const faqs = [
     "Start with location, project category, current stage, intended timescale and the decision or deliverable you need help with. Include an indicative budget if you have one.",
   ],
   [
-    "Are project listings and qualifications verified?",
-    "The project briefs are examples and are not accepting applications. No qualifications, professional registrations or availability are claimed for sample profiles.",
+    "Which engineers are listed?",
+    "The public directory shows only engineer profiles that are complete and approved by CIVIME.",
   ],
   [
     "Does the site create accounts or send messages?",
@@ -73,7 +73,7 @@ export function Contact() {
   const [heroImageFailed, setHeroImageFailed] = useState(false);
   const inquiry = engineers.find((e) => e.id === params.get("engineer"));
   const savedUser = readCivimeUser();
-  const isLiveProvider = Boolean(inquiry && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(inquiry.id));
+  const isLiveProvider = Boolean(inquiry?.verified);
 
   const [name, setName] = useState(savedUser?.full_name ?? savedUser?.name ?? "");
   const [email, setEmail] = useState(savedUser?.email ?? "");
@@ -184,7 +184,7 @@ export function Contact() {
                 ? `Your inquiry will be routed to ${inquiry.name}'s provider workspace.`
                 : isLiveProvider
                   ? `Sign in with a customer account to route this inquiry to ${inquiry.name}. Without a customer session, this form saves a note for CIVIME support.`
-                  : `This is an illustrative profile for ${inquiry.name}. Your note will be saved for CIVIME support.`
+                : `This is a CIVIME verified engineer. Sign in with a customer account to route this inquiry to ${inquiry.name}; otherwise it will be saved for CIVIME support.`
               : "Fill in your details below. Your message will be saved to the CIVIME PostgreSQL database."}
           </p>
 

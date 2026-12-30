@@ -7,16 +7,6 @@ import { shell, button, surface, primaryButton } from "../styles/classes";
 import { SectionHeader } from "../components/Headings";
 
 const card = surface;
-const featuredProjectSummaries: Partial<Record<string, string>> = {
-  'courtyard-villa': 'A terraced family home with a shaded courtyard and daylight throughout.',
-  'harbour-workspace': 'A compact office building with flexible floor plans and an active street frontage.',
-  'timber-stone-interior': 'A warm interior with a sculptural stair, natural materials, and built-in storage.',
-  'east-connector': 'An elevated road segment planned to maintain local traffic during construction.',
-  'garden-home-renovation': 'A family home renovation exploring space for multiple generations.',
-  'neighbourhood-studios': 'A small workplace conversion with shared meeting rooms and flexible studios.',
-  'compact-apartment': 'An apartment refresh that improves the entry and storage without blocking daylight.',
-}
-
 function FeaturedProjectCard({ project, saved, onToggleSave, active }: { project: Project; saved: boolean; onToggleSave: () => void; active: boolean }) {
   const detailPath = `/projects/${project.id}`
   return <article className="group relative flex min-w-0 snap-start flex-col overflow-hidden rounded-[22px] border border-bronze/35 bg-linear-to-b from-[#fffdf8] to-linen shadow-[0_3px_9px_#203b300d] transition-[border-color,box-shadow,translate] duration-300 focus-within:border-bronze hover:border-bronze hover:shadow-[0_8px_14px_#203b301f] motion-safe:hover:-translate-y-1">
@@ -29,18 +19,16 @@ function FeaturedProjectCard({ project, saved, onToggleSave, active }: { project
     </button>
     <div className="relative flex flex-1 flex-col px-4 pt-5 pb-4 xl:px-5">
       <span className="pointer-events-none absolute bottom-[calc(100%+.65rem)] left-3 inline-flex items-center gap-1.5 rounded-full border border-white/35 bg-forest/90 px-2.5 py-1 text-sm font-medium text-white shadow-sm backdrop-blur-md"><Icon name="pin" size={14} />{project.location}</span>
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-snug font-medium text-[#455360]"><span className="font-bold text-[#913b11]">Illustrative sample</span><span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-[#bc7854]" />{project.type}</p>
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-snug font-medium text-[#455360]"><span className="font-bold text-[#913b11]">Completed project</span><span aria-hidden="true" className="size-1 shrink-0 rounded-full bg-[#bc7854]" />{project.type}</p>
       <h3 className="mt-2 font-editorial text-[clamp(1.45rem,2.25vw,1.95rem)] leading-tight tracking-tight text-forest">{project.title}</h3>
-      <p className="mt-2 text-sm leading-relaxed text-[#52554d]">{featuredProjectSummaries[project.id] ?? project.detail}</p>
+      <p className="mt-2 text-sm leading-relaxed text-[#52554d]">{project.detail}</p>
       <div className="mt-4 mb-4 flex-1 border-t border-rule pt-3.5">
-        <h4 className="text-sm font-extrabold text-[#913b11]">Project Scope</h4>
+        <h4 className="text-sm font-extrabold text-[#913b11]">Project Summary</h4>
         <p className="mt-1 text-sm leading-snug text-[#374451]">{project.meta}</p>
-        <div className="mt-3 border-t border-[#e7d3c3] pt-3">
-          <h4 className="text-sm font-extrabold text-[#913b11]">Key Requirements</h4>
-          <ul className="mt-1.5 list-outside list-disc space-y-1 pl-4 text-sm leading-snug text-[#374451] marker:text-[#a63b0d]">
-            {project.requirements.map(requirement => <li key={requirement}>{requirement}</li>)}
-          </ul>
-        </div>
+        {project.requirements.length > 0 && <div className="mt-3 border-t border-[#e7d3c3] pt-3">
+          <h4 className="text-sm font-extrabold text-[#913b11]">Project Requirements</h4>
+          <ul className="mt-1.5 list-outside list-disc space-y-1 pl-4 text-sm leading-snug text-[#374451] marker:text-[#a63b0d]">{project.requirements.map(requirement => <li key={requirement}>{requirement}</li>)}</ul>
+        </div>}
       </div>
       <Link to={detailPath} tabIndex={active ? undefined : -1} className="group/details flex min-h-11 items-center justify-between gap-2 rounded-full border border-[#e4cdbb] bg-[#fffbf6] px-3.5 text-sm font-bold text-[#913b11] transition-colors hover:border-[#c99775] hover:bg-[#fff0e2]">
         <span>View Details<span className="sr-only"> for {project.title}</span></span><Icon name="arrow" size={17} className="motion-safe:transition-transform motion-safe:group-hover/details:translate-x-0.5" />
@@ -48,8 +36,6 @@ function FeaturedProjectCard({ project, saved, onToggleSave, active }: { project
     </div>
   </article>
 }
-const homeProjectOrder = [projects[0], projects[1], projects[3], projects[2], ...projects.slice(4)]
-
 function FeaturedProjectCarousel({ items, favorites, onToggleSave }: { items: Project[]; favorites: string[]; onToggleSave: (id: string) => void }) {
   const region = useRef<HTMLDivElement>(null)
   const swipeStart = useRef<{ x: number; y: number } | null>(null)
@@ -100,7 +86,7 @@ function FeaturedProjectCarousel({ items, favorites, onToggleSave }: { items: Pr
     ref={region}
     role="group"
     aria-roledescription="carousel"
-    aria-label="Illustrative project briefs"
+    aria-label="Completed customer projects"
     className="relative isolate mx-auto max-w-[64rem]"
     onMouseEnter={() => setHovered(true)}
     onMouseLeave={() => setHovered(false)}
@@ -162,6 +148,7 @@ function FeaturedProjectCarousel({ items, favorites, onToggleSave }: { items: Pr
 
 export function FeaturedProjects() {
   const { favorites, toggle } = useProjectSaves()
+  const homeProjectOrder = [...projects].sort((a, b) => a.order - b.order)
   const [savedOnly, setSavedOnly] = useState(false)
   const savedFilter = useRef<HTMLButtonElement>(null)
   const displayProjects = savedOnly ? homeProjectOrder.filter(p => favorites.includes(p.id)) : homeProjectOrder
@@ -171,7 +158,7 @@ export function FeaturedProjects() {
   }
   return <section id="projects" aria-labelledby="featured-projects-title" className={`${shell} -mt-8 border-t border-rule pt-15 sm:-mt-12 sm:pt-21`}>
           <SectionHeader
-            eyebrow="Featured Projects · Illustrative Listings"
+            eyebrow="Completed CIVIME Projects"
             title="Projects That Inspire"
             titleId="featured-projects-title"
             extra={
@@ -194,10 +181,10 @@ export function FeaturedProjects() {
               </div>
             }
           />
-    <p className="mb-4 text-sm leading-relaxed text-[#53483e]">These sample briefs are not active customer listings.</p>
+    <p className="mb-4 text-sm leading-relaxed text-[#53483e]">Projects appear here after an assigned CIVIME engineer accepts the work and marks it complete.</p>
     <p className="sr-only" role="status">{favorites.length} {favorites.length === 1 ? 'project' : 'projects'} saved while on Home.</p>
     {displayProjects.length > 0
       ? <FeaturedProjectCarousel key={savedOnly ? 'saved' : 'all'} items={displayProjects} favorites={favorites} onToggleSave={toggleFavorite} />
-      : <p id="featured-project-list" className={`${card} p-5`}>No saved projects yet. Turn off the Saved filter and select a heart on a featured project to save it while you’re on Home.</p>}
+      : <p id="featured-project-list" className={`${card} p-5`}>{savedOnly ? "No saved completed projects yet. Turn off the Saved filter to browse completed projects." : "No completed projects have been published yet. Completed projects will appear here after engineer review and completion."}</p>}
   </section>
 }

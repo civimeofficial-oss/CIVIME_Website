@@ -64,6 +64,78 @@ function invalidOptionalText(value, maxLength) {
   return value !== undefined && value !== null && (typeof value !== 'string' || value.length > maxLength);
 }
 
+function invalidProfilePhoto(value) {
+  if (value === undefined || value === null || value === '') return false;
+  return typeof value !== 'string' || value.length > 1_400_000 ||
+    !/^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(value);
+}
+
+const completeEngineerProfileSql = `
+  NULLIF(BTRIM(u.full_name), '') IS NOT NULL AND
+  NULLIF(BTRIM(u.email), '') IS NOT NULL AND
+  NULLIF(BTRIM(u.phone), '') IS NOT NULL AND
+  NULLIF(BTRIM(u.location), '') IS NOT NULL AND
+  NULLIF(BTRIM(u.specialization), '') IS NOT NULL AND
+  NULLIF(BTRIM(u.qualifications), '') IS NOT NULL`;
+
+async function getPublicEngineers() {
+  const result = await pool.query(
+    `SELECT u.id::text AS id, u.full_name AS name, COALESCE(NULLIF(u.profile_photo, ''), e.image) AS image,
+            u.specialization AS role, u.location, u.qualifications AS detail,
+            COALESCE(e.skills, ARRAY[u.specialization]) AS skills
+     FROM provider_profiles pp
+     JOIN users u ON u.id = pp.user_id
+     LEFT JOIN engineers e ON e.id = u.id::text
+     WHERE u.role = 'provider' AND pp.is_verified IS TRUE
+       AND ${completeEngineerProfileSql}
+     ORDER BY u.created_at DESC`
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    image: row.image || undefined,
+    role: row.role,
+    location: row.location,
+    detail: row.detail,
+    skills: row.skills || [],
+    portfolio: '',
+    verified: true,
+  }));
+}
+
+function isCompleteEngineerProfile(user) {
+  return ['full_name', 'email', 'phone', 'location', 'specialization', 'qualifications']
+    .every((key) => typeof user[key] === 'string' && user[key].trim().length > 0);
+}
+
+async function getPublicProjects() {
+  const result = await pool.query(
+    `SELECT cp.id, cp.title, cp.image, cp.type, cp.location, cp.brief,
+            cp.created_at, cp.completed_at, u.full_name AS engineer_name
+     FROM customer_projects cp
+     JOIN users u ON u.id::text = cp.engineer_id
+     WHERE cp.status = 'complete'
+       AND cp.accepted_at IS NOT NULL
+       AND cp.completed_at IS NOT NULL
+       AND cp.engineer_id IS NOT NULL
+     ORDER BY cp.completed_at DESC`
+  );
+  return result.rows.map((row, index) => ({
+    id: row.id,
+    title: row.title,
+    image: row.image || '',
+    gallery: row.image || '',
+    category: row.type || 'Completed project',
+    location: row.location || 'Location not provided',
+    type: 'Completed project',
+    meta: row.engineer_name ? `Completed with ${row.engineer_name}` : 'Completed CIVIME project',
+    detail: row.brief || 'A completed project shared by its customer and engineer.',
+    requirements: [],
+    budget: 4,
+    order: index,
+  }));
+}
+
 // In production, set a stable, randomly generated AUTH_SECRET in the environment.
 // The generated fallback keeps local development usable and invalidates sessions on restart.
 if (process.env.NODE_ENV === 'production' &&
@@ -127,41 +199,10 @@ app.get('/', (req, res) => {
   res.send('CIVIME backend is running ✅');
 });
 
-// 1. Full catalog matching catalog.ts
+// The public catalog contains approved engineer profiles and completed accepted projects only.
 app.get('/api/catalog', async (req, res) => {
   try {
-    const projectsRes = await pool.query(
-      'SELECT * FROM projects ORDER BY sort_order DESC'
-    );
-    const engineersRes = await pool.query(
-      'SELECT * FROM engineers ORDER BY created_at ASC'
-    );
-
-    const projects = projectsRes.rows.map((p) => ({
-      id: p.id,
-      title: p.title,
-      image: p.image,
-      gallery: p.gallery,
-      category: p.category,
-      location: p.location,
-      type: p.type,
-      meta: p.meta,
-      detail: p.detail,
-      requirements: p.requirements,
-      budget: p.budget,
-      order: p.sort_order,
-    }));
-
-    const engineers = engineersRes.rows.map((e) => ({
-      id: e.id,
-      name: e.name,
-      image: e.image || undefined,
-      role: e.role,
-      location: e.location,
-      detail: e.detail,
-      skills: e.skills,
-      portfolio: e.portfolio,
-    }));
+    const [projects, engineers] = await Promise.all([getPublicProjects(), getPublicEngineers()]);
 
     res.json({
       categories: [
@@ -198,10 +239,7 @@ app.get('/api/catalog', async (req, res) => {
 // Separate endpoints (optional for frontend)
 app.get('/api/projects', async (req, res) => {
   try {
-    const result = await pool.query(
-      'SELECT * FROM projects ORDER BY sort_order DESC'
-    );
-    res.json(result.rows);
+    res.json(await getPublicProjects());
   } catch (err) {
     sendServerError(res, err, 'Project list request');
   }
@@ -209,10 +247,7 @@ app.get('/api/projects', async (req, res) => {
 
 app.get('/api/engineers', async (req, res) => {
   try {
-    const result = await pool.query(
-      'SELECT * FROM engineers ORDER BY created_at ASC'
-    );
-    res.json(result.rows);
+    res.json(await getPublicEngineers());
   } catch (err) {
     sendServerError(res, err, 'Engineer list request');
   }
@@ -281,7 +316,7 @@ app.post('/api/auth/register', async (req, res) => {
     const result = await client.query(
       `INSERT INTO users (full_name, email, phone, location, specialization, qualifications, password_hash, role)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       RETURNING id, full_name, email, phone, location, specialization, qualifications, role`,
+       RETURNING id, full_name, email, phone, location, specialization, qualifications, role, profile_photo`,
       [normalizedName, normalizedEmail, typeof phone === 'string' ? phone.trim() || null : null,
         typeof location === 'string' ? location.trim() || null : null,
         typeof specialization === 'string' ? specialization.trim() || null : null,
@@ -297,18 +332,23 @@ app.post('/api/auth/register', async (req, res) => {
           typeof location === 'string' ? location.trim() || null : null]
       );
       await client.query(
-        `INSERT INTO engineers (id, name, role, location, detail, skills, portfolio)
+          `INSERT INTO engineers (id, name, role, location, detail, skills, portfolio)
          VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role=EXCLUDED.role,
            location=EXCLUDED.location, detail=EXCLUDED.detail, skills=EXCLUDED.skills`,
         [user.id, user.full_name, typeof specialization === 'string' ? specialization.trim() || 'Civil Engineer' : 'Civil Engineer',
           typeof location === 'string' ? location.trim() || 'Not specified' : 'Not specified',
           typeof qualifications === 'string' ? qualifications.trim() || 'CIVIME provider profile.' : 'CIVIME provider profile.',
-          typeof specialization === 'string' && specialization.trim() ? [specialization.trim()] : [], 'market-villa']
+          typeof specialization === 'string' && specialization.trim() ? [specialization.trim()] : [], '']
       );
     }
     await client.query('COMMIT');
-    res.status(201).json({ ...user, token: createAuthToken(user) });
+    res.status(201).json({
+      ...user,
+      is_verified: false,
+      profile_complete: accountRole === 'provider' && isCompleteEngineerProfile(user),
+      token: createAuthToken(user),
+    });
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     if (err.code === '23505') {
@@ -329,7 +369,13 @@ app.post('/api/auth/login', async (req, res) => {
     return res.status(400).json({ error: 'Email and password required' });
   }
   try {
-    const result = await pool.query('SELECT id, full_name, email, phone, location, specialization, qualifications, role, password_hash FROM users WHERE email=$1', [
+    const result = await pool.query(`
+      SELECT u.id, u.full_name, u.email, u.phone, u.location, u.specialization,
+             u.qualifications, u.role, u.password_hash, u.profile_photo,
+             COALESCE(pp.is_verified, FALSE) AS is_verified
+      FROM users u
+      LEFT JOIN provider_profiles pp ON pp.user_id = u.id
+      WHERE u.email=$1`, [
       email,
     ]);
     if (result.rows.length === 0) {
@@ -348,7 +394,10 @@ app.post('/api/auth/login', async (req, res) => {
       location: user.location,
       specialization: user.specialization,
       qualifications: user.qualifications,
+      profile_photo: user.profile_photo,
       role: user.role,
+      is_verified: user.is_verified === true,
+      profile_complete: user.role === 'provider' && isCompleteEngineerProfile(user),
       token: createAuthToken(user),
     });
   } catch (err) {
@@ -357,7 +406,8 @@ app.post('/api/auth/login', async (req, res) => {
 });
 
 app.patch('/api/auth/profile', authenticate, async (req, res) => {
-  const { full_name, email, phone, location, specialization, qualifications } = req.body || {};
+  const { full_name, email, phone, location, specialization, qualifications, profile_photo } = req.body || {};
+  const hasProfilePhoto = Object.prototype.hasOwnProperty.call(req.body || {}, 'profile_photo');
   const normalizedName = typeof full_name === 'string' ? full_name.trim() : '';
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   if (!normalizedName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -365,7 +415,7 @@ app.patch('/api/auth/profile', authenticate, async (req, res) => {
   }
   if (normalizedName.length > 120 || normalizedEmail.length > 254 || invalidOptionalText(phone, 40) ||
       invalidOptionalText(location, 160) || invalidOptionalText(specialization, 100) ||
-      invalidOptionalText(qualifications, 10000)) {
+      invalidOptionalText(qualifications, 10000) || invalidProfilePhoto(profile_photo)) {
     return res.status(400).json({ error: 'One or more profile fields are too long or invalid.' });
   }
 
@@ -373,25 +423,49 @@ app.patch('/api/auth/profile', authenticate, async (req, res) => {
   try {
     client = await pool.connect();
     await client.query('BEGIN');
+    const currentRes = await client.query(
+      'SELECT full_name, email, phone, location, specialization, qualifications FROM users WHERE id=$1',
+      [req.user.id]
+    );
+    if (!currentRes.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Account not found' });
+    }
+    const current = currentRes.rows[0];
+    const profileChanged = ['full_name', 'email', 'phone', 'location', 'specialization', 'qualifications']
+      .some((key) => (current[key] || '') !== (key === 'phone' ? (typeof phone === 'string' ? phone.trim() : '') :
+        key === 'location' ? (typeof location === 'string' ? location.trim() : '') :
+          key === 'specialization' ? (typeof specialization === 'string' ? specialization.trim() : '') :
+            key === 'qualifications' ? (typeof qualifications === 'string' ? qualifications.trim() : '') :
+              key === 'full_name' ? normalizedName : normalizedEmail));
     const result = await client.query(
       `UPDATE users SET full_name=$1, email=$2, phone=$3, location=$4,
-       specialization=$5, qualifications=$6 WHERE id=$7
-       RETURNING id, full_name, email, phone, location, specialization, qualifications, role`,
+       specialization=$5, qualifications=$6,
+       profile_photo=CASE WHEN $7::boolean THEN NULLIF($8::text, '') ELSE profile_photo END
+       WHERE id=$9
+       RETURNING id, full_name, email, phone, location, specialization, qualifications, role, profile_photo`,
       [normalizedName, normalizedEmail, typeof phone === 'string' ? phone.trim() || null : null,
         typeof location === 'string' ? location.trim() || null : null,
         typeof specialization === 'string' ? specialization.trim() || null : null,
-        typeof qualifications === 'string' ? qualifications.trim() || null : null, req.user.id]
+        typeof qualifications === 'string' ? qualifications.trim() || null : null,
+        hasProfilePhoto, typeof profile_photo === 'string' ? profile_photo : null, req.user.id]
     );
     if (!result.rows.length) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Account not found' });
     }
     const user = result.rows[0];
+    let isVerified = false;
     if (user.role === 'provider') {
-      await client.query(
-        'UPDATE provider_profiles SET business_name=$1, bio=$2, city=$3 WHERE user_id=$4',
-        [user.full_name, user.qualifications || null, user.location || null, user.id]
+      const verification = await client.query(
+        `UPDATE provider_profiles
+         SET business_name=$1, bio=$2, city=$3,
+             is_verified = CASE WHEN $5 THEN FALSE ELSE is_verified END
+         WHERE user_id=$4
+         RETURNING is_verified`,
+        [user.full_name, user.qualifications || null, user.location || null, user.id, profileChanged]
       );
+      isVerified = verification.rows[0]?.is_verified === true;
       await client.query(
         `UPDATE engineers SET name=$1, role=$2, location=$3, detail=$4, skills=$5 WHERE id=$6`,
         [user.full_name, user.specialization || 'Civil Engineer', user.location || 'Not specified',
@@ -399,13 +473,58 @@ app.patch('/api/auth/profile', authenticate, async (req, res) => {
       );
     }
     await client.query('COMMIT');
-    res.json(user);
+    res.json({
+      ...user,
+      is_verified: isVerified,
+      profile_complete: user.role === 'provider' && isCompleteEngineerProfile(user),
+    });
   } catch (err) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     if (err.code === '23505') return res.status(409).json({ error: 'Email already registered' });
     sendServerError(res, err, 'Profile update');
   } finally {
     client?.release();
+  }
+});
+
+// Only an authenticated CIVIME admin can approve a complete engineer profile.
+app.get('/api/admin/engineers', authenticate, requireRoles('admin'), async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT u.id::text AS id, u.full_name, u.email, u.phone, u.location, u.profile_photo,
+              u.specialization, u.qualifications, pp.is_verified,
+              (${completeEngineerProfileSql}) AS profile_complete
+       FROM provider_profiles pp JOIN users u ON u.id=pp.user_id
+       WHERE u.role='provider'
+       ORDER BY pp.is_verified ASC, u.created_at DESC`
+    );
+    res.json(result.rows);
+  } catch (err) {
+    sendServerError(res, err, 'Engineer verification queue');
+  }
+});
+
+app.patch('/api/admin/engineers/:userId/verification', authenticate, requireRoles('admin'), async (req, res) => {
+  const verified = req.body?.verified;
+  if (typeof verified !== 'boolean') {
+    return res.status(400).json({ error: 'verified must be true or false' });
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE provider_profiles pp
+       SET is_verified=$1
+       FROM users u
+       WHERE pp.user_id=u.id AND u.id=$2 AND u.role='provider'
+         AND ($1 = FALSE OR (${completeEngineerProfileSql}))
+       RETURNING pp.user_id, pp.is_verified`,
+      [verified, req.params.userId]
+    );
+    if (!result.rows.length) {
+      return res.status(404).json({ error: 'Engineer not found or profile is incomplete.' });
+    }
+    res.json(result.rows[0]);
+  } catch (err) {
+    sendServerError(res, err, 'Engineer verification update');
   }
 });
 // --- Customer Dashboard APIs ---
@@ -415,7 +534,7 @@ app.get('/api/customer/:userId/dashboard', authenticate, requireRoles('customer'
   const { userId } = req.params;
   try {
     const userRes = await pool.query(
-      'SELECT id, full_name, email, phone, role, created_at FROM users WHERE id=$1',
+      'SELECT id, full_name, email, phone, profile_photo, role, created_at FROM users WHERE id=$1',
       [userId]
     );
     if (!userRes.rows.length) {
@@ -484,6 +603,17 @@ app.post('/api/bookings', authenticate, requireRoles('customer'), async (req, re
   }
 
   try {
+    if (engineer_id) {
+      const engineerRes = await pool.query(
+        `SELECT 1 FROM provider_profiles pp JOIN users u ON u.id=pp.user_id
+         WHERE u.id::text=$1 AND u.role='provider' AND pp.is_verified IS TRUE
+           AND ${completeEngineerProfileSql}`,
+        [engineer_id]
+      );
+      if (!engineerRes.rows.length) {
+        return res.status(400).json({ error: 'Choose a verified engineer with a complete profile.' });
+      }
+    }
     const result = await pool.query(
       `INSERT INTO bookings
        (customer_id, service_id, project_id, engineer_id, title, category, location, budget, scheduled_at, notes)
@@ -511,7 +641,7 @@ app.post('/api/bookings', authenticate, requireRoles('customer'), async (req, re
 // Providers see only requests addressed to their own directory profile.
 app.get('/api/provider/workspace', authenticate, requireRoles('provider'), async (req, res) => {
   try {
-    const result = await pool.query(
+    const [bookingResult, customerProjectResult] = await Promise.all([pool.query(
       `SELECT b.id, b.project_id, b.title, b.category, b.location, b.budget,
               b.scheduled_at, b.status, b.created_at, p.image,
               u.full_name AS client_name
@@ -521,7 +651,16 @@ app.get('/api/provider/workspace', authenticate, requireRoles('provider'), async
        WHERE b.engineer_id = $1
        ORDER BY b.created_at DESC`,
       [req.user.id]
-    );
+    ), pool.query(
+      `SELECT cp.id, cp.title, cp.type, cp.location, cp.status,
+              cp.progress, cp.image, cp.end_date, cp.created_at,
+              u.full_name AS client_name
+       FROM customer_projects cp
+       JOIN users u ON u.id=cp.customer_id
+       WHERE cp.engineer_id=$1 AND cp.status IN ('awaiting','progress','complete')
+       ORDER BY cp.created_at DESC`,
+      [req.user.id]
+    )]);
     const toProject = (row) => ({
       id: row.id,
       title: row.title || 'Project inquiry',
@@ -531,18 +670,47 @@ app.get('/api/provider/workspace', authenticate, requireRoles('provider'), async
       image: row.image ? `/civime/${row.image}.webp` : '',
       progress: row.status === 'completed' ? 100 : 0,
       due: row.scheduled_at ? new Date(row.scheduled_at).toLocaleDateString('en-GB') : 'To be agreed',
+      source: 'booking',
     });
-    const requests = result.rows.filter((row) => row.status === 'pending').map((row) => ({
+    const bookingRequests = bookingResult.rows.filter((row) => row.status === 'pending').map((row) => ({
       id: row.id,
       title: row.title || 'Project inquiry',
       client: row.client_name,
       location: row.location || 'Location not provided',
       discipline: row.category || 'General inquiry',
-      budget: row.budget || 'To be discussed',
+      budget: 'To be discussed',
       received: new Date(row.created_at).toLocaleDateString('en-GB'),
       image: row.image ? `/civime/${row.image}.webp` : '',
+      source: 'booking',
     }));
-    const projects = result.rows.filter((row) => ['confirmed', 'completed'].includes(row.status)).map(toProject);
+    const customerRequests = customerProjectResult.rows.filter((row) => row.status === 'awaiting').map((row) => ({
+      id: row.id,
+      title: row.title,
+      client: row.client_name,
+      location: row.location || 'Location not provided',
+      discipline: row.type || 'Project',
+      budget: 'To be discussed',
+      received: new Date(row.created_at).toLocaleDateString('en-GB'),
+      image: row.image || '',
+      source: 'customer_project',
+    }));
+    const customerProjects = customerProjectResult.rows.filter((row) => ['progress', 'complete'].includes(row.status)).map((row) => ({
+      id: row.id,
+      title: row.title,
+      client: row.client_name,
+      location: row.location || 'Location not provided',
+      discipline: row.type || 'Project',
+      image: row.image || '',
+      progress: row.progress || 0,
+      due: row.end_date ? dateOnly(row.end_date) : 'To be agreed',
+      status: row.status,
+      source: 'customer_project',
+    }));
+    const requests = [...bookingRequests, ...customerRequests];
+    const projects = [
+      ...bookingResult.rows.filter((row) => ['confirmed', 'completed'].includes(row.status)).map(toProject),
+      ...customerProjects,
+    ];
     res.json({ projects, requests });
   } catch (err) {
     sendServerError(res, err, 'Provider workspace request');
@@ -565,6 +733,63 @@ app.patch('/api/provider/bookings/:id/status', authenticate, requireRoles('provi
     res.json(result.rows[0]);
   } catch (err) {
     sendServerError(res, err, 'Provider request update');
+  }
+});
+
+app.patch('/api/provider/customer-projects/:id/decision', authenticate, requireRoles('provider'), async (req, res) => {
+  const accept = req.body?.accept;
+  if (typeof accept !== 'boolean') {
+    return res.status(400).json({ error: 'Choose whether to accept this project.' });
+  }
+  try {
+    const result = accept
+      ? await pool.query(
+        `UPDATE customer_projects
+         SET status='progress', progress=0, accepted_at=NOW(), completed_at=NULL
+         WHERE id=$1 AND engineer_id=$2 AND status='awaiting' AND accepted_at IS NULL
+           AND EXISTS (
+             SELECT 1 FROM provider_profiles pp JOIN users u ON u.id=pp.user_id
+             WHERE u.id::text=$2 AND u.role='provider' AND pp.is_verified IS TRUE
+               AND ${completeEngineerProfileSql}
+           )
+         RETURNING id, title, type, location, image, end_date, status, progress`,
+        [req.params.id, req.user.id]
+      )
+      : await pool.query(
+        `UPDATE customer_projects
+         SET status='declined', engineer_id=NULL, accepted_at=NULL, progress=0
+         WHERE id=$1 AND engineer_id=$2 AND status='awaiting' AND accepted_at IS NULL
+         RETURNING id, status`,
+        [req.params.id, req.user.id]
+      );
+    if (!result.rows.length) return res.status(404).json({ error: 'Project request not found or already reviewed.' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    sendServerError(res, err, 'Customer project decision');
+  }
+});
+
+app.patch('/api/provider/customer-projects/:id/progress', authenticate, requireRoles('provider'), async (req, res) => {
+  const progress = req.body?.progress;
+  if (!Number.isInteger(progress) || progress < 0 || progress > 100) {
+    return res.status(400).json({ error: 'Progress must be a whole number from 0 to 100.' });
+  }
+  try {
+    const result = await pool.query(
+      `UPDATE customer_projects
+       SET progress=$1,
+           status=CASE WHEN $1=100 THEN 'complete' ELSE 'progress' END,
+           completed_at=CASE WHEN $1=100 THEN COALESCE(completed_at,NOW()) ELSE NULL END,
+           end_date=CASE WHEN $1=100 THEN CURRENT_DATE ELSE end_date END
+       WHERE id=$2 AND engineer_id=$3 AND accepted_at IS NOT NULL
+         AND status IN ('progress','complete')
+       RETURNING id, progress, status, completed_at`,
+      [progress, req.params.id, req.user.id]
+    );
+    if (!result.rows.length) return res.status(404).json({ error: 'Accepted project not found.' });
+    res.json(result.rows[0]);
+  } catch (err) {
+    sendServerError(res, err, 'Customer project progress update');
   }
 });
 
@@ -631,8 +856,10 @@ const mapCustomerProject = (row) => ({
   end: dateOnly(row.end_date),
   progress: row.progress ?? 0,
   type: row.type || 'Residential',
-  status: row.status || 'progress',
+  location: row.location || '',
+  status: row.status || 'draft',
   engineerId: row.engineer_id || undefined,
+  acceptedAt: row.accepted_at ? new Date(row.accepted_at).toISOString() : undefined,
   brief: row.brief || undefined,
   conceptDate: dateOnly(row.concept_date) || undefined,
   plan: row.plan || undefined,
@@ -651,58 +878,40 @@ app.get('/api/customer/:userId/projects', authenticate, requireRoles('customer')
   }
 });
 
-// CREATE project
+// Customer project drafts and assignment requests. Clients cannot set progress or status.
 app.post('/api/customer/projects', authenticate, requireRoles('customer'), async (req, res) => {
-  const {
-    id,
-    title,
-    image,
-    created,
-    end,
-    progress,
-    type,
-    status,
-    engineerId,
-    brief,
-    conceptDate,
-    plan,
-  } = req.body || {};
-
-  if (typeof title !== 'string' || !title.trim()) {
-    return res.status(400).json({ error: 'title is required' });
-  }
-  if (title.trim().length > 200 || (image !== undefined && image !== null &&
-      (typeof image !== 'string' || image.length > 1_500_000)) ||
-      !validDateOnly(created) || !validDateOnly(end) || !validDateOnly(conceptDate) ||
-      !Number.isInteger(progress ?? 0) || (progress ?? 0) < 0 || (progress ?? 0) > 100 ||
-      invalidOptionalText(id, 80) || invalidOptionalText(type, 100) || invalidOptionalText(status, 40) ||
-      invalidOptionalText(engineerId, 80) ||
+  const { title, image, type, engineerId, brief, location, plan } = req.body || {};
+  if (typeof title !== 'string' || !title.trim() || title.trim().length > 200 ||
+      (image !== undefined && image !== null && (typeof image !== 'string' || image.length > 1_500_000)) ||
+      invalidOptionalText(type, 100) || invalidOptionalText(engineerId, 80) ||
+      invalidOptionalText(location, 160) ||
       (brief != null && (typeof brief !== 'string' || brief.length > 10000)) ||
       (plan != null && (typeof plan !== 'string' || plan.length > 10000))) {
-    return res.status(400).json({ error: 'Check the project title and image size.' });
+    return res.status(400).json({ error: 'Check the project details and image size.' });
   }
 
   try {
+    const assignedEngineerId = typeof engineerId === 'string' && engineerId.trim() ? engineerId.trim() : null;
+    if (assignedEngineerId) {
+      const engineerRes = await pool.query(
+        `SELECT 1 FROM provider_profiles pp JOIN users u ON u.id=pp.user_id
+         WHERE u.id::text=$1 AND u.role='provider' AND pp.is_verified IS TRUE
+           AND ${completeEngineerProfileSql}`,
+        [assignedEngineerId]
+      );
+      if (!engineerRes.rows.length) {
+        return res.status(400).json({ error: 'Choose a verified engineer with a complete profile.' });
+      }
+    }
+
     const result = await pool.query(
       `INSERT INTO customer_projects
-       (id, customer_id, title, image, created, end_date, progress, type, status, engineer_id, brief, concept_date, plan)
-       VALUES ($1,$2,$3,$4,COALESCE($5, CURRENT_DATE),$6,$7,$8,$9,$10,$11,$12,$13)
+       (id, customer_id, title, image, created, progress, type, status, engineer_id, brief, plan, location)
+       VALUES ($1,$2,$3,$4,CURRENT_DATE,0,$5,$6,$7,$8,$9,$10)
        RETURNING *`,
-      [
-        typeof id === 'string' && id.trim() ? id.trim() : crypto.randomUUID(),
-        req.user.id,
-        title.trim(),
-        image || null,
-        created || null,
-        end || null,
-        progress ?? 0,
-        type || 'Residential',
-        status || 'progress',
-        engineerId || null,
-        brief || null,
-        conceptDate || null,
-        plan || null,
-      ]
+      [crypto.randomUUID(), req.user.id, title.trim(), image || null, type || 'Residential',
+        assignedEngineerId ? 'awaiting' : 'draft', assignedEngineerId, brief || null, plan || null,
+        typeof location === 'string' ? location.trim() || null : null]
     );
     res.status(201).json(mapCustomerProject(result.rows[0]));
   } catch (err) {
@@ -710,84 +919,65 @@ app.post('/api/customer/projects', authenticate, requireRoles('customer'), async
   }
 });
 
-// UPDATE project
+// Customers can edit details and assignment only before an engineer accepts the project.
 app.patch('/api/customer/projects/:id', authenticate, requireRoles('customer'), async (req, res) => {
   const { id } = req.params;
-  const {
-    title,
-    image,
-    created,
-    end,
-    progress,
-    type,
-    status,
-    engineerId,
-    brief,
-    conceptDate,
-    plan,
-  } = req.body || {};
-
+  const { title, image, type, engineerId, brief, location, plan } = req.body || {};
+  const hasEngineerId = Object.prototype.hasOwnProperty.call(req.body || {}, 'engineerId');
   if ((title !== undefined && (typeof title !== 'string' || !title.trim() || title.trim().length > 200)) ||
       (image !== undefined && image !== null && (typeof image !== 'string' || image.length > 1_500_000)) ||
-      !validDateOnly(created) || !validDateOnly(end) || !validDateOnly(conceptDate) ||
-      (progress !== undefined && (!Number.isInteger(progress) || progress < 0 || progress > 100)) ||
-      invalidOptionalText(type, 100) || invalidOptionalText(status, 40) || invalidOptionalText(engineerId, 80) ||
+      invalidOptionalText(type, 100) || invalidOptionalText(engineerId, 80) ||
+      invalidOptionalText(location, 160) ||
       (brief != null && (typeof brief !== 'string' || brief.length > 10000)) ||
       (plan != null && (typeof plan !== 'string' || plan.length > 10000))) {
-    return res.status(400).json({ error: 'Check the project fields and dates.' });
+    return res.status(400).json({ error: 'Check the project details and image size.' });
   }
 
   try {
+    const assignedEngineerId = typeof engineerId === 'string' && engineerId.trim() ? engineerId.trim() : null;
+    if (hasEngineerId && assignedEngineerId) {
+      const engineerRes = await pool.query(
+        `SELECT 1 FROM provider_profiles pp JOIN users u ON u.id=pp.user_id
+         WHERE u.id::text=$1 AND u.role='provider' AND pp.is_verified IS TRUE
+           AND ${completeEngineerProfileSql}`,
+        [assignedEngineerId]
+      );
+      if (!engineerRes.rows.length) {
+        return res.status(400).json({ error: 'Choose a verified engineer with a complete profile.' });
+      }
+    }
+
     const result = await pool.query(
       `UPDATE customer_projects SET
-         title = COALESCE($1, title),
-         image = COALESCE($2, image),
-         created = COALESCE($3, created),
-         end_date = CASE WHEN $14::boolean THEN NULLIF($4::text, '')::date ELSE end_date END,
-         progress = COALESCE($5, progress),
-         type = COALESCE($6, type),
-         status = COALESCE($7, status),
-         engineer_id = COALESCE($8, engineer_id),
-         brief = COALESCE($9, brief),
-         concept_date = CASE WHEN $15::boolean THEN NULLIF($10::text, '')::date ELSE concept_date END,
-         plan = COALESCE($11, plan)
-       WHERE id = $12 AND customer_id = $13
+         title=COALESCE($1,title), image=COALESCE($2,image), type=COALESCE($3,type),
+         location=COALESCE($4,location), brief=COALESCE($5,brief), plan=COALESCE($6,plan),
+         engineer_id=CASE WHEN $7::boolean THEN $8::text ELSE engineer_id END,
+         status=CASE WHEN $7::boolean THEN CASE WHEN $8::text IS NULL THEN 'draft' ELSE 'awaiting' END ELSE status END,
+         progress=CASE WHEN $7::boolean THEN 0 ELSE progress END,
+         accepted_at=CASE WHEN $7::boolean THEN NULL ELSE accepted_at END
+       WHERE id=$9 AND customer_id=$10 AND accepted_at IS NULL
+         AND status IN ('draft','awaiting','declined')
        RETURNING *`,
-      [
-        title ?? null,
-        image ?? null,
-        created || null,
-        end || null,
-        progress ?? null,
-        type ?? null,
-        status ?? null,
-        engineerId ?? null,
-        brief ?? null,
-        conceptDate || null,
-        plan ?? null,
-        id,
-        req.user.id,
-        Object.prototype.hasOwnProperty.call(req.body || {}, 'end'),
-        Object.prototype.hasOwnProperty.call(req.body || {}, 'conceptDate'),
-      ]
+      [title ?? null, image ?? null, type ?? null, location ?? null, brief ?? null, plan ?? null,
+        hasEngineerId, assignedEngineerId, id, req.user.id]
     );
-    if (!result.rows.length) {
-      return res.status(404).json({ error: 'Project not found' });
-    }
+    if (!result.rows.length) return res.status(404).json({ error: 'Project not found or already accepted.' });
     res.json(mapCustomerProject(result.rows[0]));
   } catch (err) {
     sendServerError(res, err, 'Customer project update');
   }
 });
 
-// DELETE project
 app.delete('/api/customer/projects/:id', authenticate, requireRoles('customer'), async (req, res) => {
   try {
     const result = await pool.query(
-      'DELETE FROM customer_projects WHERE id=$1 AND customer_id=$2 RETURNING id',
+      `DELETE FROM customer_projects
+       WHERE id=$1 AND customer_id=$2 AND accepted_at IS NULL
+         AND status IN ('draft','awaiting','declined')
+       RETURNING id`,
       [req.params.id, req.user.id]
     );
-    if (!result.rows.length) return res.status(404).json({ error: 'Project not found' });
+    if (!result.rows.length) return res.status(404).json({ error: 'Project not found or already accepted.' });
     res.json({ message: 'Deleted' });
   } catch (err) {
     sendServerError(res, err, 'Customer project deletion');

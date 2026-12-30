@@ -15,6 +15,7 @@ const Register = lazy(() => import("./pages/Accounts").then((module) => ({ defau
 const NotFound = lazy(() => import("./pages/NotFound").then((module) => ({ default: module.NotFound })));
 const CustomerDashboard = lazy(() => import("./pages/CustomerDashboard"));
 const EngineerDashboard = lazy(() => import("./pages/EngineerDashboard"));
+const AdminVerification = lazy(() => import("./pages/AdminVerification"));
 
 const router = createBrowserRouter([
   // Public website (uses your normal Layout with header/footer)
@@ -65,6 +66,14 @@ const router = createBrowserRouter([
       </Suspense>
     ),
   },
+  {
+    path: "/admin/*",
+    element: (
+      <Suspense fallback={<div className="min-h-screen p-8 text-center text-forest" role="status">Loading CIVIME admin…</div>}>
+        <AdminVerification />
+      </Suspense>
+    ),
+  },
 ]);
 
 export default function App() {
@@ -72,31 +81,32 @@ export default function App() {
 
   useEffect(() => {
     if (!API_BASE_URL) {
-      console.error("VITE_API_URL is missing. The website is showing its bundled catalog until the API is configured.");
+      console.error("VITE_API_URL is missing. Live marketplace listings cannot be loaded.");
       return;
     }
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 5000);
-
-    apiFetch("/api/catalog", { signal: controller.signal })
-      .then((res) => {
+    let active = true;
+    async function refreshCatalog() {
+      try {
+        const res = await apiFetch("/api/catalog");
         if (!res.ok) throw new Error("Backend not reachable");
-        return res.json();
-      })
-      .then((data) => {
+        const data = await res.json();
+        if (!active) return;
         applyCatalogData(data);
-      })
-      .catch((err) => {
-        console.warn("Using fallback catalog data:", err);
-      })
-      .finally(() => {
-        window.clearTimeout(timeout);
-        setCatalogVersion((version) => version + 1);
-      });
+      } catch (err) {
+        console.warn("Live marketplace listings could not be refreshed:", err);
+      } finally {
+        if (active) setCatalogVersion((version) => version + 1);
+      }
+    }
+    void refreshCatalog();
+    const timer = window.setInterval(() => { if (!document.hidden) void refreshCatalog(); }, 30_000);
+    const onVisible = () => { if (!document.hidden) void refreshCatalog(); };
+    document.addEventListener("visibilitychange", onVisible);
 
     return () => {
-      window.clearTimeout(timeout);
-      controller.abort();
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, []);
 

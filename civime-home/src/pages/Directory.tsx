@@ -1,7 +1,7 @@
 import { catalogSearch } from "../data/search";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { projects, engineers, categories, specialties, cities, budgets } from "../data/catalog";
+import { projects, engineers, categories, specialties, budgets } from "../data/catalog";
 import { Icon } from "../components/Artwork";
 import {
   shell,
@@ -52,6 +52,7 @@ export function Directory({ people = false }: { people?: boolean }) {
   const type = params.get("type") ?? all;
   const budget = params.get("budget") ?? all;
   const sort = params.get("sort") ?? "Most relevant";
+  const cities = [...new Set([...engineers.map(engineer => engineer.location), ...projects.map(project => project.location)].filter(Boolean))];
   function change(key: string, value: string) {
     const next = new URLSearchParams(params);
     if (!value || value === all || (key === "sort" && value === "Most relevant")) next.delete(key);
@@ -73,7 +74,7 @@ export function Directory({ people = false }: { people?: boolean }) {
         (type === all || project.type === type) &&
         (budget === all || budgets[project.budget] === budget),
     )
-    .sort((a, b) => (sort === "Newest" ? b.order - a.order : rank(b) - rank(a)));
+    .sort((a, b) => (sort === "Newest" ? a.order - b.order : rank(b) - rank(a)));
 
   const foundEngineers = engineers.filter(
     (engineer) =>
@@ -96,14 +97,14 @@ export function Directory({ people = false }: { people?: boolean }) {
         imagePosition={people ? "object-[50%_65%]" : "object-[50%_58%]"}
         kicker={
           <span className={badge}>
-            {people ? "Sample directory · No live profiles" : "Illustrative listings · No live tenders"}
+            {people ? "CIVIME verified professionals" : "Completed CIVIME projects"}
           </span>
         }
       >
         <p>
           {people
-            ? "Explore the roles that shape a build, from early site surveys to design and site supervision. Filter sample profiles to see how CIVIME could help you plan your team."
-            : "Explore example briefs across construction, design and infrastructure. Compare project scopes and see what a well-prepared brief can tell you before the first conversation."}
+            ? "Find engineers whose profiles are complete and approved by CIVIME. Search by name, specialization, or location."
+            : "Browse projects shared after an assigned CIVIME engineer has accepted the work and marked it complete."}
         </p>
       </Intro>
       <section
@@ -191,12 +192,8 @@ export function Directory({ people = false }: { people?: boolean }) {
           <p className="text-base font-extrabold" role="status">
             {count}{" "}
             {people
-              ? count === 1
-                ? "sample profile"
-                : "sample profiles"
-              : count === 1
-                ? "illustrative project"
-                : "illustrative projects"}
+              ? count === 1 ? "verified engineer" : "verified engineers"
+              : count === 1 ? "completed project" : "completed projects"}
           </p>
           <p className={`text-sm ${muted}`}>
             Showing {Math.min(limit, count)} of {count}
@@ -234,7 +231,9 @@ export function Directory({ people = false }: { people?: boolean }) {
             <Icon name="search" size={32} className="mx-auto mb-3 text-copper" />
             <h2 className={sectionTitle}>No matches found</h2>
             <p className={`my-3 text-sm ${muted}`}>
-              Try a broader search term, or clear a filter to see more examples.
+              {people
+                ? "No verified engineer matches this search. Profiles appear after completion and CIVIME approval."
+                : "No completed projects match this search. Projects appear after the assigned engineer marks them complete."}
             </p>
             <button className={primaryButton} onClick={reset}>
               Clear all filters

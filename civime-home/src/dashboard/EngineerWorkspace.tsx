@@ -70,19 +70,25 @@ function Progress({ value }: { value: number }) {
   );
 }
 
-function ProjectCard({ project, compact = false }: { project: EngineerProject; compact?: boolean }) {
+function ProjectCard({ project, compact = false, onProgress, busy = false }: { project: EngineerProject; compact?: boolean; onProgress?: (project: EngineerProject, progress: number) => void; busy?: boolean }) {
+  const [draftProgress, setDraftProgress] = useState(project.progress);
+  useEffect(() => setDraftProgress(project.progress), [project.progress]);
   return (
     <article className={`ew-project-card${compact ? " ew-project-card--compact" : ""}`}>
-      <img src={project.image || "/civime/dashboard/plan.webp"} alt="" />
+      {project.image ? <img src={project.image} alt="" /> : <div className="grid min-h-28 place-items-center bg-[#e8e3d7] text-forest"><FolderKanban size={28} /></div>}
       <div className="ew-project-info">
         <div className="ew-project-topline">
-          <span className="ew-status"><span /> In progress</span>
+          <span className="ew-status"><span /> {project.status === "complete" ? "Completed" : "In progress"}</span>
           <button type="button" className="ew-more-button" aria-label={`More options for ${project.title}`}><ArrowUpRight size={17} /></button>
         </div>
         <h3>{project.title}</h3>
         <p>{project.discipline} <span>·</span> {project.location}</p>
         <div className="ew-project-footer"><span>Client <strong>{project.client}</strong></span><span><CalendarDays size={14} /> Due {project.due}</span></div>
         <Progress value={project.progress} />
+        {project.source === "customer_project" && onProgress && project.status !== "complete" && <div className="mt-3 grid gap-2 border-t border-[#ded4c1] pt-3 text-sm">
+          <label className="grid gap-1">Update project progress: {draftProgress}%<input className="w-full accent-[#203f32]" aria-label={`Update ${project.title} progress`} type="range" min={0} max={100} step={1} value={draftProgress} onChange={(event) => setDraftProgress(Number(event.target.value))} /></label>
+          <button type="button" className="ew-button ew-button--plain" disabled={busy || draftProgress === project.progress} onClick={() => onProgress(project, draftProgress)}>{busy ? "Saving…" : "Save progress"}</button>
+        </div>}
       </div>
     </article>
   );
@@ -91,7 +97,7 @@ function ProjectCard({ project, compact = false }: { project: EngineerProject; c
 function RequestCard({ request, onAccept, onPass, busy = false }: { request: ProjectRequest; onAccept: () => void; onPass: () => void; busy?: boolean }) {
   return (
     <article className="ew-request-card">
-      <img src={request.image || "/civime/dashboard/plan.webp"} alt="" />
+      {request.image ? <img src={request.image} alt="" /> : <div className="grid min-h-28 place-items-center bg-[#e8e3d7] text-forest"><FileText size={28} /></div>}
       <div className="ew-request-copy">
         <div className="ew-request-meta"><span className="ew-new-tag">New request</span><span>{request.received}</span></div>
         <h3>{request.title}</h3>
@@ -120,42 +126,36 @@ export default function EngineerWorkspace() {
   const [loadingWorkspace, setLoadingWorkspace] = useState(true);
   const [workspaceError, setWorkspaceError] = useState("");
   const [savingRequest, setSavingRequest] = useState("");
+  const [savingProgress, setSavingProgress] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [profileMenu, setProfileMenu] = useState(false);
   const [query, setQuery] = useState("");
   const [notice, setNotice] = useState("");
-  const [thread, setThread] = useState("villa");
+  const [thread, setThread] = useState("");
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     let active = true;
-    let request: Promise<Response>;
-    try {
-      request = apiFetch("/api/provider/workspace", { headers: authHeaders(user) });
-    } catch (error) {
-      setWorkspaceError(error instanceof Error ? error.message : "Could not load your workspace.");
-      setLoadingWorkspace(false);
-      return;
-    }
-    request
-      .then(async (res) => {
+    const refresh = async () => {
+      try {
+        const res = await apiFetch("/api/provider/workspace", { headers: authHeaders(user) });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Could not load your workspace.");
-        return data as { projects: EngineerProject[]; requests: ProjectRequest[] };
-      })
-      .then((data) => {
         if (!active) return;
         setProjects(Array.isArray(data.projects) ? data.projects : []);
         setRequests(Array.isArray(data.requests) ? data.requests : []);
         setWorkspaceError("");
-      })
-      .catch((error) => {
+      } catch (error) {
         if (active) setWorkspaceError(error instanceof Error ? error.message : "Could not load your workspace.");
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoadingWorkspace(false);
-      });
-    return () => { active = false; };
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 15_000);
+    const onVisible = () => { if (!document.hidden) void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [user.id, user.token]);
 
   useEffect(() => {
@@ -207,10 +207,13 @@ export default function EngineerWorkspace() {
   async function respondToRequest(request: ProjectRequest, accepted: boolean) {
     setSavingRequest(request.id);
     try {
-      const res = await apiFetch(`/api/provider/bookings/${request.id}/status`, {
+      const customerProject = request.source === "customer_project";
+      const res = await apiFetch(customerProject
+        ? `/api/provider/customer-projects/${request.id}/decision`
+        : `/api/provider/bookings/${request.id}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json", ...authHeaders(user) },
-        body: JSON.stringify({ status: accepted ? "confirmed" : "cancelled" }),
+        body: JSON.stringify(customerProject ? { accept: accepted } : { status: accepted ? "confirmed" : "cancelled" }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not update this request.");
@@ -225,6 +228,8 @@ export default function EngineerWorkspace() {
           image: request.image,
           progress: 0,
           due: "To be agreed",
+          source: request.source,
+          status: "progress",
         }, ...items]);
         setNotice(`${request.title} added to current projects.`);
         go("projects");
@@ -235,6 +240,27 @@ export default function EngineerWorkspace() {
       setNotice(error instanceof Error ? error.message : "Could not update this request.");
     } finally {
       setSavingRequest("");
+    }
+  }
+
+  async function saveProjectProgress(project: EngineerProject, progress: number) {
+    setSavingProgress(project.id);
+    try {
+      const res = await apiFetch(`/api/provider/customer-projects/${project.id}/progress`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", ...authHeaders(user) },
+        body: JSON.stringify({ progress }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not update project progress.");
+      setProjects(items => items.map(item => item.id === project.id
+        ? { ...item, progress: data.progress, status: data.status }
+        : item));
+      setNotice(data.status === "complete" ? `${project.title} marked complete.` : `${project.title} progress saved.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update project progress.");
+    } finally {
+      setSavingProgress("");
     }
   }
 
@@ -280,7 +306,9 @@ export default function EngineerWorkspace() {
             <button type="button" className="ew-icon-button" aria-label="Notifications" onClick={() => setNotice("You’re all caught up.")}><Bell size={19} />{requests.length > 0 && <i />}</button>
             <div className="ew-profile-wrap">
               <button type="button" className="ew-profile-button" aria-expanded={profileMenu} onClick={() => setProfileMenu((open) => !open)}>
-                <span className="ew-avatar">{accountInitials(user)}</span>
+                <span className="ew-avatar">
+                  {user.profile_photo ? <img src={user.profile_photo} alt="" className="h-full w-full rounded-full object-cover" /> : accountInitials(user)}
+                </span>
                 <span className="ew-profile-name">{name}</span>
                 <ChevronDown size={15} />
               </button>
@@ -324,14 +352,14 @@ export default function EngineerWorkspace() {
 
             <section className="ew-section ew-section--last">
               <div className="ew-section-bar"><div><p className="ew-eyebrow">IN PROGRESS</p><h2>Current projects</h2></div><button type="button" className="ew-text-link" onClick={() => go("projects")}>Open projects <ArrowRight size={15} /></button></div>
-              <div className="ew-project-grid">{projects.slice(0, 2).map((project) => <ProjectCard key={project.id} project={project} compact />)}</div>
+              <div className="ew-project-grid">{projects.slice(0, 2).map((project) => <ProjectCard key={project.id} project={project} compact onProgress={saveProjectProgress} busy={savingProgress === project.id} />)}</div>
             </section>
           </>}
 
           {page === "projects" && <>
             <SectionHeading eyebrow="PROJECT WORKSPACE" title="Current projects" copy="Track progress and keep your active engineering work in one place." action={<button type="button" className="ew-button ew-button--primary" onClick={() => go("requests")}>Find a project <ArrowRight size={16} /></button>} />
             <label className="ew-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search projects or customers" aria-label="Search projects or customers" /></label>
-              <div className="ew-project-list">{loadingWorkspace && <EmptyState title="Loading projects" copy="Checking your accepted project requests." />}{workspaceError && <EmptyState title="Workspace unavailable" copy={workspaceError} />}{!loadingWorkspace && !workspaceError && visibleProjects.map((project) => <ProjectCard key={project.id} project={project} />)}{!loadingWorkspace && !workspaceError && !visibleProjects.length && <EmptyState title={query ? "No matching projects" : "No current projects"} copy={query ? "Try another project name or customer." : "Accepted project requests will appear here."} />}</div>
+              <div className="ew-project-list">{loadingWorkspace && <EmptyState title="Loading projects" copy="Checking your accepted project requests." />}{workspaceError && <EmptyState title="Workspace unavailable" copy={workspaceError} />}{!loadingWorkspace && !workspaceError && visibleProjects.map((project) => <ProjectCard key={project.id} project={project} onProgress={saveProjectProgress} busy={savingProgress === project.id} />)}{!loadingWorkspace && !workspaceError && !visibleProjects.length && <EmptyState title={query ? "No matching projects" : "No current projects"} copy={query ? "Try another project name or customer." : "Accepted project requests will appear here."} />}</div>
           </>}
 
           {page === "requests" && <>

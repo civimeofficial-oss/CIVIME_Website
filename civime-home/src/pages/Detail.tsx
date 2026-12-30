@@ -6,8 +6,6 @@ import { Heading } from "../components/Headings";
 import { ProfileImage, locationName } from "../components/DirectoryCards";
 import { NotFound } from "./NotFound";
 
-const isDirectoryProvider = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
-
 export function Detail({ people = false }: { people?: boolean }) {
   const { id } = useParams();
   const project = people ? undefined : projects.find((project) => project.id === id);
@@ -25,7 +23,7 @@ export function Detail({ people = false }: { people?: boolean }) {
       </Link>
       <Heading
         tag={
-          project ? `${project.category} / Illustrative project` : `${engineer!.role} / ${isDirectoryProvider(engineer!.id) ? "CIVIME provider" : "Illustrative sample"}`
+          project ? `${project.category} / Completed project` : `${engineer!.role} / CIVIME verified`
         }
         title={project?.title ?? engineer!.name}
       >
@@ -41,7 +39,7 @@ export function Detail({ people = false }: { people?: boolean }) {
           {project ? (
             <Photo
               name={project.image}
-              alt={`Illustrative concept for ${project.title}`}
+              alt={`Completed CIVIME project: ${project.title}`}
               eager
               className="aspect-[1.7] w-full rounded-2xl object-cover"
             />
@@ -55,20 +53,18 @@ export function Detail({ people = false }: { people?: boolean }) {
             <h2 className={sectionTitle}>{project ? "Project overview" : "Profile introduction"}</h2>
             <p className={`mt-3 leading-relaxed ${muted}`}>{project?.detail ?? engineer!.detail}</p>
           </div>
-          <figure className={`${surface} overflow-hidden`}>
+          {(project?.gallery || engineer?.portfolio) && <figure className={`${surface} overflow-hidden`}>
             <Photo
-              name={project?.gallery ?? engineer!.portfolio}
+              name={project?.gallery ?? engineer!.portfolio ?? ""}
               alt={
-                project ? "Supplementary architectural reference" : "Illustrative portfolio reference"
+                project ? `Project image for ${project.title}` : `Portfolio image for ${engineer!.name}`
               }
               className="aspect-[2] w-full object-cover"
             />
             <figcaption className="p-4 text-sm font-semibold">
-              {project
-                ? "Supplementary design reference"
-                : "Example portfolio image · Not work attributed to a real person"}
+              {project ? "Project image" : "Engineer portfolio image"}
             </figcaption>
-          </figure>
+          </figure>}
         </div>
         <aside
           className={`${surface} border-t-2 border-t-bronze p-6 lg:sticky lg:top-[calc(var(--header-height)+1rem)]`}
@@ -79,13 +75,13 @@ export function Detail({ people = false }: { people?: boolean }) {
               ? [
                   ["Scope", project.meta],
                   ["Type", project.type],
-                  ["Indicative budget", budgets[project.budget]],
-                  ["Listing status", "Not an active listing"],
+                  ["Budget", budgets[project.budget] ?? "Not specified"],
+                  ["Listing status", "Completed and published"],
                 ]
               : [
                   ["Specialization", engineer!.role],
-                  ["Profile details", isDirectoryProvider(engineer!.id) ? "Provider supplied profile information" : "Not provided for this sample"],
-                  ["Availability", isDirectoryProvider(engineer!.id) ? "Contact this provider to discuss availability" : "Not available for hire"],
+                  ["Profile details", engineer!.detail],
+                  ["Verification", "Approved by CIVIME after profile completion"],
                 ]
             ).map(([name, value]) => (
               <div key={name} className="border-b border-[#e9dbcf] pb-3">
@@ -94,7 +90,7 @@ export function Detail({ people = false }: { people?: boolean }) {
               </div>
             ))}
           </dl>
-          <h3 className="mt-5 font-extrabold">{project ? "Example requirements" : "Example skills"}</h3>
+          {(project?.requirements.length || engineer?.skills.length) ? <h3 className="mt-5 font-extrabold">{project ? "Project requirements" : "Verified expertise"}</h3> : null}
           <ul className="my-3 grid gap-2">
             {(project?.requirements ?? engineer!.skills).map((s) => (
               <li className="flex gap-2 text-sm" key={s}>
@@ -107,7 +103,7 @@ export function Detail({ people = false }: { people?: boolean }) {
             className={`${primaryButton} mt-3`}
           to={engineer ? `/contact?engineer=${engineer.id}` : "/engineers"}
           >
-            {engineer ? (isDirectoryProvider(engineer.id) ? "Send an Inquiry" : "Contact CIVIME about this sample") : "Find Relevant Expertise"} <Icon name="arrow" size={16} />
+            {engineer ? "Send an Inquiry" : "Find Relevant Expertise"} <Icon name="arrow" size={16} />
           </Link>
         </aside>
       </div>

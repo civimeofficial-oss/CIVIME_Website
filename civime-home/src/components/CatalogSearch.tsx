@@ -13,12 +13,12 @@ export function CatalogSearch({ initialQuery, onClose }: { initialQuery: string;
     ...projects.filter(matchesProject).map((project) => ({
       title: project.title,
       path: `/projects/${project.id}`,
-      group: "Illustrative project",
+      group: "Completed project",
     })),
     ...engineers.filter(matchesEngineer).map((engineer) => ({
       title: `${engineer.name} · ${engineer.role}`,
       path: `/engineers/${engineer.id}`,
-      group: "Sample profile",
+      group: "Verified engineer",
     })),
   ];
 
@@ -61,7 +61,7 @@ export function CatalogSearch({ initialQuery, onClose }: { initialQuery: string;
       />
       <p className="mt-3 text-sm" role="status">
         {results.length
-          ? `${results.length} sample ${results.length === 1 ? "result" : "results"}`
+          ? `${results.length} live ${results.length === 1 ? "result" : "results"}`
           : "No matches found. Try a different term."}
       </p>
       <ul className="mt-2 divide-y divide-[#e9d9c9]">

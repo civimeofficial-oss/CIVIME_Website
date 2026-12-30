@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, CSSProperties, FormEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import DesignStudio from './DesignStudio'
-import EngineerDirectory, { engineers, EngineerProfile } from './EngineerDirectory'
+import EngineerDirectory, { EngineerProfile } from './EngineerDirectory'
 import type { Engineer } from './EngineerDirectory'
 import ProjectWorkspace, { projectTypes, statusLabels, statusOf } from './ProjectWorkspace'
-import type { Project, Status } from './ProjectWorkspace'
+import type { Project } from './ProjectWorkspace'
 import Communications, { SupportPage } from './Communications'
 import Community from './Community'
 import { AccountProfile } from './AccountProfile'
@@ -60,8 +60,8 @@ const asset = (name: string) => `/civime/dashboard/${name}.webp`
 const icons: IconName[] = ['home', 'spark', 'helmet', 'person', 'folder', 'chat', 'support', 'compass']
 const iconLabels = ['Home', 'Sparkles', 'Hard hat', 'Engineer', 'Folder', 'Message', 'Headset', 'Compass']
 const seed = {
-  brand: 'CIVIME', logo: '/civime/dashboard/logo.png', name: 'Namya Shett', initials: 'N',
-  greeting: 'Hello Namya! ', welcome: 'WELCOME TO CIVIME',
+  brand: 'CIVIME', logo: '/civime/dashboard/logo.png', name: 'Customer', initials: 'C',
+  greeting: 'Welcome to CIVIME! ', welcome: 'YOUR PROJECT WORKSPACE',
   intro: 'Your one-stop workspace to explore engineers,\ndesign projects and bring your ideas to life.',
   start: 'Start a Project', hero: asset('villa'),
   quickTitle: 'Quick Actions', projectsTitle: 'My Projects', all: 'View All Projects',
@@ -85,14 +85,7 @@ const seed = {
     { title: 'My Projects', copy: 'Track and manage\nyour projects.', icon: 'folder', image: asset('plan') },
     { title: 'Contact / Message\nEngineers', copy: 'Get in touch with\nprofessionals.', icon: 'chat', image: asset('message') },
   ] as {title: string; copy: string; icon: IconName; image: string}[],
-  projects: [
-    { id: 'villa', title: 'Modern Villa Design', image: asset('villa'), created: '2026-12-14', end: '2027-06-30', progress: 70, type: 'Residential', engineerId: 'arun', conceptDate: '2026-12-18', plan: asset('plan'), brief: 'Development of a 2-story contemporary residential villa with open living, terrace, and seismic-resistant structural design.' },
-    { id: 'office', title: 'Office Complex Plan', image: asset('office'), created: '2026-12-05', end: '2026-12-12', progress: 100, type: 'Commercial', engineerId: 'priya', brief: 'An adaptable office complex with open workspaces and a glass façade.' },
-    { id: 'eco', title: 'Eco-Friendly Home', image: asset('eco'), created: '2026-12-01', end: '2027-08-25', progress: 40, type: 'Residential', status: 'awaiting', engineerId: 'rajesh', brief: 'A compact low-energy home with natural materials and a landscaped courtyard.' },
-    { id: 'courtyard', title: 'Courtyard Residence', image: asset('contemporary'), created: '2026-11-20', end: '2027-07-16', progress: 25, type: 'Residential', engineerId: 'neha', brief: 'A brick residence arranged around a shaded central courtyard.' },
-    { id: 'studio-fitout', title: 'Minimalist Studio Fit-out', image: asset('minimalist'), created: '2026-11-12', end: '2027-05-30', progress: 55, type: 'Renovation', engineerId: 'ananya', brief: 'A renovation concept for a light-filled creative studio.' },
-    { id: 'garden', title: 'Garden Annex Plan', image: asset('eco'), created: '2026-10-24', end: '2026-11-21', progress: 100, type: 'Residential', engineerId: 'arun', brief: 'A garden annex designed for guests and flexible work.' },
-  ] as Project[],
+  projects: [] as Project[],
 }
 
 type Dashboard = typeof seed
@@ -107,14 +100,12 @@ const outputImage = (url: string) => url.trim()
 
 function initialDashboardData(): Dashboard {
   let name = seed.name
-  let hasAccount = false
   const saved = readCivimeUser()
-  hasAccount = Boolean(saved?.id)
   const savedName = typeof saved?.full_name === 'string' ? saved.full_name : saved?.name
   if (typeof savedName === 'string' && savedName.trim()) name = savedName.trim()
   const firstName = name.trim().split(/\s+/)[0] || 'Customer'
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase() || 'C'
-  return { ...seed, name, initials, greeting: `Hello ${firstName}! `, projects: hasAccount ? [] : seed.projects }
+  return { ...seed, name, initials, greeting: `Hello ${firstName}! `, projects: [] }
 }
 
 function Photo({ src, className = '', fallback = true }: { src: string; className?: string; fallback?: boolean }) {
@@ -201,6 +192,7 @@ export default function CustomerWorkspace() {
   const routerNavigate = useNavigate()
   const [data, setData] = useState<Dashboard>(initialDashboardData)
   const [account, setAccount] = useState<CivimeUser>(() => readCivimeUser() ?? {})
+  const [engineers, setEngineers] = useState<Engineer[]>([])
   const [page, setPage] = useState<Page>(currentPage)
   const compact = page !== 'dashboard'
   const [editing, setEditing] = useState(false)
@@ -210,6 +202,7 @@ export default function CustomerWorkspace() {
   const [menu, setMenu] = useState(false)
   const [unread, setUnread] = useState(true)
   const [project, setProject] = useState<Project>(blankProject)
+  const [engineerSearch, setEngineerSearch] = useState('')
   const [bookingRequests, setBookingRequests] = useState<BookingRequest[]>([])
   const [projectFocus, setProjectFocus] = useState('')
   const [notice, setNotice] = useState('')
@@ -221,33 +214,49 @@ export default function CustomerWorkspace() {
   const trigger = useRef<HTMLElement | null>(null)
   const set = <K extends keyof Dashboard>(key: K, value: Dashboard[K]) => setData(d => ({ ...d, [key]: value }))
 
+  useEffect(() => {
+    let cancelled = false
+    const refresh = async () => {
+      try {
+        const res = await apiFetch('/api/engineers')
+        const payload = await res.json()
+        if (!res.ok) throw new Error(payload.error || 'Could not load verified engineers')
+        if (!cancelled) setEngineers(Array.isArray(payload) ? payload.filter((person: Engineer) => person.verified) : [])
+      } catch (err) {
+        if (!cancelled) console.error('Could not load verified engineers:', err)
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 30_000)
+    const onVisible = () => { if (!document.hidden) void refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible) }
+  }, [])
+
   // Load customer projects from Supabase backend
   useEffect(() => {
     const user = getLoggedInUser()
     if (!user?.id) return
     let cancelled = false
-
-    let request: Promise<Response>
-    try {
-      request = apiFetch(`/api/customer/${user.id}/projects`, { headers: authHeaders(user) })
-    } catch (err) {
-      console.error('Customer project API is unavailable:', err)
-      return
+    const refresh = async () => {
+      try {
+        const res = await apiFetch(`/api/customer/${user.id}/projects`, { headers: authHeaders(user) })
+        const list = await res.json()
+        if (!res.ok) throw new Error(list.error || 'Could not load projects')
+        if (!cancelled && Array.isArray(list)) setData(current => ({ ...current, projects: list }))
+      } catch (err) {
+        if (!cancelled) console.error('Failed to load customer projects from backend:', err)
+      }
     }
-    request
-      .then(async (res) => {
-        if (!res.ok) throw new Error((await res.json()).error || 'Could not load projects')
-        return res.json()
-      })
-      .then((list: Project[]) => {
-        if (!cancelled && Array.isArray(list)) {
-          setData((current) => ({ ...current, projects: list }))
-        }
-      })
-      .catch((err) => console.error('Failed to load customer projects from backend:', err))
+    void refresh()
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 15_000)
+    const onVisible = () => { if (!document.hidden) void refresh() }
+    document.addEventListener('visibilitychange', onVisible)
 
     return () => {
       cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
 
@@ -301,7 +310,11 @@ export default function CustomerWorkspace() {
     setMobileNav(false)
     setResult('')
     if (next.kind === 'notifications') setUnread(false)
-    if (next.kind === 'project') setProject(data.projects.find(p => p.id === next.id) ?? blankProject())
+    if (next.kind === 'project') {
+      const selected = data.projects.find(p => p.id === next.id) ?? blankProject()
+      setProject(selected)
+      setEngineerSearch(engineers.find(person => person.id === selected.engineerId)?.name ?? '')
+    }
     setPanel(next)
   }
   function settings(tab: Section) { setSection(tab); open({ kind: 'settings' }) }
@@ -338,25 +351,24 @@ export default function CustomerWorkspace() {
 
   async function saveDesign(design: Pick<Project, 'title' | 'image' | 'brief' | 'type'>) {
     const user = getLoggedInUser()
-    const newDesign: Project = { ...blankProject(), ...design, id: crypto.randomUUID(), status: 'draft' }
-    setData(current => ({ ...current, projects: [newDesign, ...current.projects] }))
-    setProjectFocus(newDesign.id)
-    announce('Design saved to My Projects')
-
-    if (user?.id) {
-      try {
-        const res = await apiFetch('/api/customer/projects', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
-          body: JSON.stringify(newDesign),
-        })
-        if (!res.ok) throw new Error((await res.json()).error || 'Could not save design')
-      } catch (err) {
-        console.error('Save design to backend failed:', err)
-        setData(current => ({ ...current, projects: current.projects.filter(project => project.id !== newDesign.id) }))
-        setProjectFocus('')
-        announce('Could not save the design to your account. Please try again.')
-      }
+    if (!user?.id) {
+      announce('Sign in to save a design to your account.')
+      return
+    }
+    try {
+      const res = await apiFetch('/api/customer/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
+        body: JSON.stringify({ ...design, location: user.location ?? '' }),
+      })
+      const saved: Project = await res.json()
+      if (!res.ok) throw new Error((saved as unknown as { error?: string }).error || 'Could not save design')
+      setData(current => ({ ...current, projects: [saved, ...current.projects] }))
+      setProjectFocus(saved.id)
+      announce('Design saved to My Projects')
+    } catch (err) {
+      console.error('Save design to backend failed:', err)
+      announce(err instanceof Error ? err.message : 'Could not save the design to your account.')
     }
   }
 
@@ -364,37 +376,31 @@ export default function CustomerWorkspace() {
     e.preventDefault()
     if (!project.title.trim()) return
     const user = getLoggedInUser()
-    const clean = { ...project, title: project.title.trim(), id: project.id || crypto.randomUUID() }
-    const previousProjects = data.projects
-
-    set('projects', project.id ? data.projects.map(item => item.id === clean.id ? clean : item) : [clean, ...data.projects])
-    if (!project.id) setProjectFocus(clean.id)
-    setPanel(null)
-    announce(project.id ? 'Project updated' : 'Project added')
-
-    if (user?.id) {
-      try {
-        if (project.id) {
-          const res = await apiFetch(`/api/customer/projects/${clean.id}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
-            body: JSON.stringify(clean),
-          })
-          if (!res.ok) throw new Error((await res.json()).error || 'Could not update project')
-        } else {
-          const res = await apiFetch('/api/customer/projects', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
-            body: JSON.stringify(clean),
-          })
-          if (!res.ok) throw new Error((await res.json()).error || 'Could not save project')
-        }
-      } catch (err) {
-        console.error('Save project to backend failed:', err)
-        set('projects', previousProjects)
-        if (!project.id) setProjectFocus('')
-        announce('Could not save the project to your account. Please try again.')
-      }
+    if (!user?.id) {
+      announce('Sign in to save a project to your account.')
+      return
+    }
+    const clean = { ...project, title: project.title.trim() }
+    try {
+      const res = await apiFetch(project.id ? `/api/customer/projects/${project.id}` : '/api/customer/projects', {
+        method: project.id ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(user) },
+        body: JSON.stringify(clean),
+      })
+      const saved = await res.json()
+      if (!res.ok) throw new Error(saved.error || 'Could not save project')
+      setData(current => ({
+        ...current,
+        projects: project.id
+          ? current.projects.map(item => item.id === saved.id ? saved : item)
+          : [saved, ...current.projects],
+      }))
+      setProjectFocus(saved.id)
+      setPanel(null)
+      announce(project.id ? 'Project updated' : 'Project added')
+    } catch (err) {
+      console.error('Save project to backend failed:', err)
+      announce(err instanceof Error ? err.message : 'Could not save the project to your account.')
     }
   }
 
@@ -457,7 +463,7 @@ export default function CustomerWorkspace() {
           <button type="button" onClick={() => routerNavigate('/')} className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#ded4c1] bg-[#fbf8ef] px-3 text-xs font-bold text-forest transition hover:bg-[#ebe6d8] sm:text-sm" aria-label="Back to CIVIME main page"><Icon name="home" size={16} /><span className="hidden sm:inline">Home</span></button>
           <button type="button" aria-label={unread ? 'Notifications, unread' : 'Notifications'} onClick={() => open({ kind: 'notifications' })} className="relative grid size-11 place-items-center rounded-full hover:bg-white/80"><Icon name="bell" size={23} />{unread && <span className="absolute top-2 right-2 size-[10px] rounded-full bg-[#d7371c]" />}</button>
           <div className="relative">
-            <button type="button" aria-label={`Profile menu for ${data.name}`} aria-expanded={menu} aria-controls="profile-menu" onKeyDown={e => { if (e.key === 'Escape') setMenu(false) }} onClick={() => setMenu(v => !v)} className="flex min-h-11 items-center gap-2 rounded-full px-1 text-sm font-bold whitespace-nowrap"><span className="grid min-h-[30px] min-w-[30px] place-items-center rounded-full bg-forest px-1 text-base font-medium text-white">{data.initials}</span><span className="hidden max-w-40 truncate sm:inline">{data.name}</span><Icon name="down" size={14} /></button>
+            <button type="button" aria-label={`Profile menu for ${data.name}`} aria-expanded={menu} aria-controls="profile-menu" onKeyDown={e => { if (e.key === 'Escape') setMenu(false) }} onClick={() => setMenu(v => !v)} className="flex min-h-11 items-center gap-2 rounded-full px-1 text-sm font-bold whitespace-nowrap"><span className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-full bg-forest text-base font-medium text-white">{account.profile_photo ? <img src={account.profile_photo} alt="" className="h-full w-full object-cover" /> : data.initials}</span><span className="hidden max-w-40 truncate sm:inline">{data.name}</span><Icon name="down" size={14} /></button>
             {menu && <div id="profile-menu" className="absolute top-full right-0 z-40 grid w-52 rounded-xl border border-line bg-paper p-2 shadow-xl" onKeyDown={e => { if (e.key === 'Escape') { setMenu(false); e.currentTarget.parentElement?.querySelector('button')?.focus() } }}>
               <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold hover:bg-white" onClick={() => goToPage('profile')}>My Profile</button>
               <button type="button" className="flex min-h-11 items-center rounded-lg px-3 text-left text-sm font-bold hover:bg-white" onClick={() => routerNavigate('/')}>Main Website</button>
@@ -472,10 +478,10 @@ export default function CustomerWorkspace() {
       </div>
 
       <DesignStudio active={page === 'studio'} onSave={saveDesign} onConnect={() => goToPage('directory')} />
-      <EngineerDirectory active={page === 'directory'} onProfile={person => open({ kind: 'engineer-profile', id: person.id })} onContact={contactEngineer} />
+      <EngineerDirectory active={page === 'directory'} engineers={engineers} onProfile={person => open({ kind: 'engineer-profile', id: person.id })} onContact={contactEngineer} />
       <Community page={page === 'community' || page === 'explore' ? page : null} onExplore={() => goToPage('explore')} onBack={() => goToPage('community')} onProfile={id => open({ kind: 'engineer-profile', id })} />
-      <ProjectWorkspace active={page === 'workspace'} projects={data.projects} focusId={projectFocus} onCreate={() => open({ kind: 'project' })} onEdit={id => open({ kind: 'project', id })} onContact={contactEngineer} />
-      <Communications active={page === 'messages'} projects={data.projects} recipient={recipient} onProfile={person => open({ kind: 'engineer-profile', id: person.id })} onProject={id => { setProjectFocus(id); goToPage('workspace') }} />
+      <ProjectWorkspace active={page === 'workspace'} projects={data.projects} engineers={engineers} focusId={projectFocus} onCreate={() => open({ kind: 'project' })} onEdit={id => open({ kind: 'project', id })} onContact={contactEngineer} />
+      <Communications active={page === 'messages'} projects={data.projects} engineers={engineers} recipient={recipient} onProfile={person => open({ kind: 'engineer-profile', id: person.id })} onProject={id => { setProjectFocus(id); goToPage('workspace') }} />
       <SupportPage active={page === 'support'} />
       <div hidden={compact}>
       <section className="relative isolate min-h-[295px] overflow-hidden bg-[#f1ebdc]">
@@ -590,12 +596,10 @@ export default function CustomerWorkspace() {
           <Field label="Design brief" value={project.brief ?? ''} onChange={brief => setProject({ ...project, brief })} multiline />
           <div className="grid gap-3 min-[400px]:grid-cols-2">
             <label className="grid gap-1 text-sm font-semibold">Project type<select value={project.type ?? 'Residential'} onChange={e => setProject({ ...project, type: e.target.value as Project['type'] })} className="min-h-11 rounded-lg border border-[#b9b9aa] bg-white px-3">{projectTypes.map(type => <option key={type}>{type}</option>)}</select></label>
-            <label className="grid gap-1 text-sm font-semibold">Status<select value={statusOf(project)} onChange={e => { const status = e.target.value as Status; setProject({ ...project, status, progress: status === 'complete' ? 100 : project.progress === 100 ? 0 : project.progress }) }} className="min-h-11 rounded-lg border border-[#b9b9aa] bg-white px-3">{Object.entries(statusLabels).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>
+            <Field label="Location" value={project.location ?? ''} onChange={location => setProject({ ...project, location })} />
           </div>
-          <label className="grid gap-1 text-sm font-semibold">Assigned engineer<select value={project.engineerId ?? ''} onChange={e => setProject({ ...project, engineerId: e.target.value })} className="min-h-11 rounded-lg border border-[#b9b9aa] bg-white px-3"><option value="">Unassigned</option>{engineers.map(person => <option key={person.id} value={person.id}>{person.name}</option>)}</select></label>
+          <label className="grid gap-1 text-sm font-semibold">Find a verified engineer<input list="verified-engineers" value={engineerSearch} onChange={e => { const name = e.target.value; setEngineerSearch(name); const person = engineers.find(item => item.name.toLowerCase() === name.trim().toLowerCase()); setProject({ ...project, engineerId: person?.id ?? '' }) }} placeholder="Search by engineer name" className="min-h-11 rounded-lg border border-[#b9b9aa] bg-white px-3" /><datalist id="verified-engineers">{engineers.map(person => <option key={person.id} value={person.name}>{person.role} · {person.location}</option>)}</datalist><span className="text-xs font-normal text-[#514d43]">The project stays private until the engineer accepts it. Only CIVIME verified, complete profiles are listed.</span></label>
           <ImageField label="Project image URL" value={project.image} onChange={image => setProject({ ...project, image })} />
-          <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2"><Field label="Created date" type="date" value={project.created} onChange={created => setProject({ ...project, created })} /><Field label={project.progress === 100 ? 'Completion date' : 'Due date'} type="date" value={project.end} onChange={end => setProject({ ...project, end })} /></div>
-          <label className="grid gap-1 text-sm font-semibold">Progress: {project.progress}% <input type="range" min={0} max={100} value={project.progress} onChange={e => { const progress = Number(e.target.value); setProject({ ...project, progress, status: progress === 100 ? 'complete' : project.status === 'complete' ? 'progress' : project.status }) }} className="min-h-11 accent-forest" /></label>
           <div className="flex flex-wrap justify-between gap-2">
             {project.id && <button type="button" className={`${softButton} text-[#992f12]`} onClick={async () => {
               if (result !== 'delete') { setResult('delete'); return }

@@ -7,6 +7,8 @@ export type EngineerProject = {
   image: string;
   progress: number;
   due: string;
+  source?: "booking" | "customer_project";
+  status?: "progress" | "complete";
 };
 
 export type ProjectRequest = {
@@ -18,4 +20,5 @@ export type ProjectRequest = {
   budget: string;
   received: string;
   image: string;
+  source?: "booking" | "customer_project";
 };

@@ -12,7 +12,7 @@ export function ProfileImage({ engineer, className }: { engineer: Engineer; clas
   return engineer.image ? (
     <Photo
       name={engineer.image}
-      alt="Illustrative portrait, not a verified professional"
+      alt={`Verified CIVIME professional: ${engineer.name}`}
       className={className}
     />
   ) : (
@@ -71,11 +71,11 @@ export function ProjectCard({ project, lead = false }: { project: Project; lead?
           {project.type} · {project.meta}
         </p>
         <p className={`mt-3 text-sm leading-relaxed ${muted}`}>{project.detail}</p>
-        <p className="mt-4 rounded-lg border border-rule bg-ivory px-3 py-2.5 text-sm">
-          <strong>Example requirement:</strong> {project.requirements[0]}
-        </p>
+        {project.requirements[0] && <p className="mt-4 rounded-lg border border-rule bg-ivory px-3 py-2.5 text-sm">
+          <strong>Project scope:</strong> {project.requirements[0]}
+        </p>}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 pt-3">
-          <span className={badge}>Illustrative project</span>
+          <span className={badge}>Completed project</span>
           <Link
             className="group/detail inline-flex min-h-11 items-center gap-2 rounded-full text-sm font-extrabold text-copper hover:underline"
             to={`/projects/${project.id}`}
@@ -118,7 +118,7 @@ export function EngineerCard({
         <span
           className={`absolute top-3 left-3 ${badge} border-white/80 bg-linen/90 shadow-sm backdrop-blur-sm`}
         >
-          Sample profile
+          CIVIME verified
         </span>
       </Link>
       <div className="flex min-w-0 flex-1 flex-col p-4 lg:p-5">
@@ -135,7 +135,7 @@ export function EngineerCard({
         </p>
         <p className={`mt-3 text-sm leading-relaxed ${muted}`}>{engineer.detail}</p>
         <ul
-          aria-label="Example expertise"
+          aria-label="Verified expertise"
           className="mt-4 mb-4 flex flex-wrap gap-1.5 border-t border-rule pt-3"
         >
           {engineer.skills.map((skill) => (
@@ -161,7 +161,7 @@ export function EngineerCard({
             />
           </Link>
           <Link className={outlineButton} to={`/contact?engineer=${engineer.id}`}>
-            Preview Inquiry
+            Send an Inquiry
           </Link>
         </div>
       </div>

@@ -78,7 +78,7 @@ export function Photo({
     </div>
   ) : (
     <img
-      src={`/civime/${name}.webp`}
+      src={/^(https?:|data:|\/)/i.test(name) ? name : `/civime/${name}.webp`}
       alt={alt}
       className={className}
       loading={eager ? "eager" : "lazy"}
